@@ -1470,6 +1470,7 @@
       speedPadBoostTimer: 0,
       prevRearLeft: null,
       prevRearRight: null,
+      boostTrail: [],
       wallScrapeCooldown: 0,
       trackFraction: 0.995,
     };
@@ -1498,6 +1499,7 @@
 
       newRecord: false,
       impactVignette: 0,
+      sceneFade: 0,
       academy: { steered: false, drifted: false, boosted: false },
       toastText: "",
       toastType: "info",
@@ -1943,6 +1945,16 @@
         const ey = car.y - sin * 24;
         particles.spawnExhaust(ex, ey, car.angle, "#ffb800", 5.2, 220 + Math.random() * 140);
         particles.spawnExhaust(ex, ey, car.angle, "#00f0ff", 3.4, 160 + Math.random() * 110);
+        if (car.boostTrail) {
+          car.boostTrail.push({ x: ex, y: ey, life: 0.34 });
+          if (car.boostTrail.length > 22) car.boostTrail.shift();
+        }
+      }
+      if (car.boostTrail && car.boostTrail.length) {
+        for (let i = car.boostTrail.length - 1; i >= 0; i--) {
+          car.boostTrail[i].life -= CONFIG.FIXED_DT;
+          if (car.boostTrail[i].life <= 0) car.boostTrail.splice(i, 1);
+        }
       }
 
       car.prevRearLeft = { x: rlx, y: rly };
@@ -2277,8 +2289,9 @@
       // 6. Active hazards (exact 2 per level) with clear telegraph visuals
       this._drawObstacles(track, state.worldTime, pal);
 
-      // 7. Car + grounded shadow + diegetic drift arc
+      // 7. Car + boost ribbon trail + grounded shadow + diegetic drift arc
       if (state.car) {
+        this._drawBoostTrail(state.car, pal);
         this._drawCar(state.car, state.worldTime, pal);
       }
 
@@ -2293,9 +2306,23 @@
       // 10. Subtle atmospheric embers drifting in viewport space
       this._drawAmbientEmbers(state.worldTime, pal);
 
-      // 11. Boost speed-lines around viewport edges
+      // 11. Boost speed-lines & subtle edge energy glow around viewport
       if (state.car && state.car.boosting && state.mode === "playing") {
         this._drawSpeedLines(state.worldTime, pal.accent);
+        const boostVig = ctx.createRadialGradient(
+          this.width * 0.5, this.height * 0.5, Math.min(this.width, this.height) * 0.34,
+          this.width * 0.5, this.height * 0.5, Math.hypot(this.width, this.height) * 0.56
+        );
+        boostVig.addColorStop(0, "rgba(0, 0, 0, 0)");
+        boostVig.addColorStop(1, MathUtil.hexToRgba(pal.accent, 0.14));
+        ctx.fillStyle = boostVig;
+        ctx.fillRect(0, 0, this.width, this.height);
+      }
+
+      // 11c. Smooth scene transition fade on level load / restart
+      if (state.sceneFade > 0.01) {
+        ctx.fillStyle = `rgba(4, 6, 16, ${Math.min(1, state.sceneFade)})`;
+        ctx.fillRect(0, 0, this.width, this.height);
       }
 
       // 11b. Subtle crimson edge flash on heavy wall or hazard collision
@@ -2882,6 +2909,26 @@
 
         ctx.restore();
       }
+    }
+
+    _drawBoostTrail(car, pal) {
+      const trail = car.boostTrail;
+      if (!trail || trail.length < 2) return;
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.lineCap = "round";
+      for (let i = 1; i < trail.length; i++) {
+        const a = trail[i - 1];
+        const b = trail[i];
+        const ratio = i / trail.length;
+        ctx.strokeStyle = MathUtil.hexToRgba(i > trail.length * 0.55 ? "#ffb800" : pal.accent, ratio * 0.42);
+        ctx.lineWidth = 4 + ratio * 10;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     _drawCar(car, worldTime, pal) {
@@ -3895,6 +3942,7 @@
       this.state.maxDriftBank = 0;
       this.state.newRecord = false;
       this.state.impactVignette = 0;
+      this.state.sceneFade = previewMode ? 0 : 0.42;
       this.state.academy = { steered: false, drifted: false, boosted: false };
       this.state.toastTimer = 0;
       this.state.camera.x = this.state.car.x;
@@ -4011,6 +4059,10 @@
 
       if (st.impactVignette > 0) {
         st.impactVignette = Math.max(0, st.impactVignette - dt * 2.2);
+      }
+
+      if (st.sceneFade > 0) {
+        st.sceneFade = Math.max(0, st.sceneFade - dt * 1.6);
       }
 
       if (st.mode === "menu") {
