@@ -34,7 +34,7 @@ NEON_DRIFT_/
 
 | # | Circuit Name | Difficulty | Laps | BPM | Obstacle 1 | Obstacle 2 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 01 | **CYBER OVERPASS** | ROOKIE | 2 | 118 | Static Pylon | Static Pylon |
+| 01 | **NEON ACADEMY** | ACADEMY | 1 | 118 | Static Barrier | Energy Gate |
 | 02 | **PLASMA CANYON** | STREET | 2 | 121 | Energy Barrier | Slow Sweeper |
 | 03 | **QUANTUM RING** | PRO | 3 | 124 | Laser Arm | Plasma Gate |
 | 04 | **HYPERION APEX** | ELITE | 3 | 128 | Pulse Core | Dual Rotor |

@@ -159,10 +159,11 @@
     {
       id: 0,
       code: "01",
-      name: "CYBER OVERPASS",
-      difficulty: "ROOKIE",
-      laps: 2,
-      trackHalfWidth: 132,
+      name: "NEON ACADEMY",
+      difficulty: "ACADEMY",
+      laps: 1,
+      noTimePressure: true,
+      trackHalfWidth: 148,
       bpm: 118,
       palette: {
         primary: "#00f0ff",
@@ -190,21 +191,26 @@
         { t: 0.08, offset: 0 },
         { t: 0.54, offset: 0 },
       ],
-      // EXACTLY 2 obstacles (static pylons for introductory lane control)
+      // EXACTLY 2 obstacles: Static Barrier + slow readable Energy Gate
       obstacles: [
         {
-          type: "pylon",
-          label: "Static Pylon",
+          type: "barrier",
+          label: "Static Barrier",
           t: 0.28,
-          offset: -44,
-          radius: 24,
+          offset: -48,
+          halfLength: 48,
+          thickness: 14,
+          angleOffset: Math.PI * 0.5,
         },
         {
-          type: "pylon",
-          label: "Static Pylon",
+          type: "sweeper",
+          label: "Energy Gate",
           t: 0.74,
-          offset: 44,
-          radius: 26,
+          amplitude: 62,
+          speed: 0.95,
+          phase: 0,
+          halfLength: 38,
+          thickness: 12,
         },
       ],
     },
@@ -1483,6 +1489,7 @@
 
       newRecord: false,
       impactVignette: 0,
+      academy: { steered: false, drifted: false, boosted: false },
       toastText: "",
       toastType: "info",
       toastTimer: 0,
@@ -1699,8 +1706,18 @@
         car.speed >= CONFIG.DRIFT.minSpeed &&
         car.forwardSpeed > 40;
 
+      if (input.steer !== 0 && car.speed > 100 && state.academy && !state.academy.steered) {
+        state.academy.steered = true;
+      }
+      if (car.boosting && state.academy && !state.academy.boosted) {
+        state.academy.boosted = true;
+      }
+
       if (isQualifyingDrift) {
         car.drifting = true;
+        if (state.academy && !state.academy.drifted) {
+          state.academy.drifted = true;
+        }
         car.driftHeat = Math.min(1, car.driftHeat + dt * 0.95);
         state.driftGraceTimer = CONFIG.DRIFT.comboGraceTime;
         state.driftTime += dt;
@@ -1954,6 +1971,9 @@
           p.active = false;
           p.respawnTimer = CONFIG.PICKUPS.respawnTime;
           car.boost = Math.min(CONFIG.CAR.maxBoost, car.boost + CONFIG.CAR.boostPickupGain);
+          if (state.academy && !state.academy.boosted) {
+            state.academy.boosted = true;
+          }
           state.score += 150;
           audio.playPickup();
           particles.spawnRing(p.x, p.y, 8, 56, "#00f0ff");
@@ -3205,6 +3225,10 @@
         driftPoints: document.getElementById("driftPoints"),
         driftMultiplier: document.getElementById("driftMultiplier"),
         toastBanner: document.getElementById("toastBanner"),
+        academyGuide: document.getElementById("academyGuide"),
+        acadSteer: document.getElementById("acadSteer"),
+        acadDrift: document.getElementById("acadDrift"),
+        acadBoost: document.getElementById("acadBoost"),
 
         countdownOverlay: document.getElementById("countdownOverlay"),
         countdownText: document.getElementById("countdownText"),
@@ -3411,7 +3435,12 @@
 
       if (m === "levelComplete" && state.track) {
         const isLast = state.selectedLevel >= LEVEL_DEFS.length - 1;
-        this.el.completeEyebrow.textContent = isLast ? "ALL 5 CIRCUITS CONQUERED" : "CIRCUIT CLEARED";
+        const isAcademy = Boolean(state.track.def.noTimePressure);
+        this.el.completeEyebrow.textContent = isLast
+          ? "ALL 5 CIRCUITS CONQUERED"
+          : isAcademy
+            ? "ACADEMY GRADUATED"
+            : "CIRCUIT CLEARED";
         this.el.completeTitle.textContent = state.track.def.name;
         this.el.statTime.textContent = MathUtil.formatTime(state.raceTime);
         const best = state.save.bestTimes[state.selectedLevel];
@@ -3544,6 +3573,26 @@
       if (showToast) {
         this.el.toastBanner.textContent = state.toastText;
         this.el.toastBanner.classList.toggle("danger", state.toastType === "danger");
+      }
+
+      // Neon Academy live training guide (shown only on Level 01)
+      if (this.el.academyGuide) {
+        const showGuide = Boolean(lvl.noTimePressure) && state.mode === "playing";
+        this.el.academyGuide.classList.toggle("hidden", !showGuide);
+        if (showGuide && state.academy) {
+          if (this.el.acadSteer) {
+            this.el.acadSteer.classList.toggle("done", state.academy.steered);
+            this.el.acadSteer.textContent = state.academy.steered ? "✓ STEER" : "1. STEER";
+          }
+          if (this.el.acadDrift) {
+            this.el.acadDrift.classList.toggle("done", state.academy.drifted);
+            this.el.acadDrift.textContent = state.academy.drifted ? "✓ DRIFT" : "2. DRIFT (SPACE)";
+          }
+          if (this.el.acadBoost) {
+            this.el.acadBoost.classList.toggle("done", state.academy.boosted);
+            this.el.acadBoost.textContent = state.academy.boosted ? "✓ BOOST" : "3. BOOST (ORB / SHIFT)";
+          }
+        }
       }
     }
   }
@@ -3778,6 +3827,7 @@
       this.state.maxDriftBank = 0;
       this.state.newRecord = false;
       this.state.impactVignette = 0;
+      this.state.academy = { steered: false, drifted: false, boosted: false };
       this.state.toastTimer = 0;
       this.state.camera.x = this.state.car.x;
       this.state.camera.y = this.state.car.y;

@@ -24,9 +24,9 @@
         <div class="hud-card hud-level-card" id="hudLevelCard">
           <div class="hud-level-top">
             <span class="hud-label" id="hudLevelIndex">LVL 01 / 05</span>
-            <span class="hud-diff-badge" id="hudLevelDiff">ROOKIE</span>
+            <span class="hud-diff-badge" id="hudLevelDiff">ACADEMY</span>
           </div>
-          <span class="hud-value hud-level-name" id="hudLevelName">CYBER OVERPASS</span>
+          <span class="hud-value hud-level-name" id="hudLevelName">NEON ACADEMY</span>
         </div>
         <div class="hud-card hud-lap-card">
           <div class="hud-lap-row">
@@ -56,6 +56,11 @@
           <span class="drift-mult" id="driftMultiplier">x1.0</span>
         </div>
         <div id="toastBanner" class="toast-banner hidden"></div>
+        <div id="academyGuide" class="academy-guide hidden" aria-live="polite">
+          <span class="academy-step" id="acadSteer">1. STEER</span>
+          <span class="academy-step" id="acadDrift">2. DRIFT (SPACE)</span>
+          <span class="academy-step" id="acadBoost">3. BOOST (ORB / SHIFT)</span>
+        </div>
       </div>
 
       <div class="hud-group hud-right">
@@ -201,11 +206,11 @@
             <div class="selected-circuit-bar" id="selectedCircuitBar">
               <div class="selected-circuit-meta">
                 <span class="hud-label">SELECTED CIRCUIT</span>
-                <span class="selected-circuit-name" id="heroSelectedName">01 · CYBER OVERPASS</span>
+                <span class="selected-circuit-name" id="heroSelectedName">01 · NEON ACADEMY</span>
               </div>
               <div class="selected-circuit-tags">
-                <span class="tag-pill" id="heroSelectedDiff">ROOKIE</span>
-                <span class="tag-pill tag-muted" id="heroSelectedLaps">2 LAPS</span>
+                <span class="tag-pill" id="heroSelectedDiff">ACADEMY</span>
+                <span class="tag-pill tag-muted" id="heroSelectedLaps">1 LAP</span>
                 <span class="tag-pill tag-danger" id="heroSelectedBpm">118 BPM</span>
               </div>
             </div>
