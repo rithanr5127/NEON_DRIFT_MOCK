@@ -50,7 +50,8 @@
       boostSpeedMult: 1.4,
       boostAccelMult: 1.68,
       boostBurnRate: 30,
-      boostDriftGain: 9.5,
+      minBoostToStart: 15,
+      boostDriftGain: 10.5,
       boostPickupGain: 34,
       maxBoost: 100,
       startBoost: 55,
@@ -1281,12 +1282,14 @@
       this.particles = [];
       this.skids = [];
       this.rings = [];
+      this.popups = [];
     }
 
     clear() {
       this.particles.length = 0;
       this.skids.length = 0;
       this.rings.length = 0;
+      this.popups.length = 0;
     }
 
     addSkid(x1, y1, x2, y2, color, alpha) {
@@ -1345,6 +1348,18 @@
       });
     }
 
+    spawnPopup(x, y, text, color = "#00f0ff") {
+      if (this.popups.length >= 16) this.popups.shift();
+      this.popups.push({
+        x,
+        y,
+        text,
+        color,
+        life: 1.05,
+        maxLife: 1.05,
+      });
+    }
+
     update(dt) {
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const p = this.particles[i];
@@ -1374,6 +1389,16 @@
         }
         const t = 1 - r.life / r.maxLife;
         r.r = MathUtil.lerp(r.r, r.rEnd, t * 0.35 + 0.08);
+      }
+
+      for (let i = this.popups.length - 1; i >= 0; i--) {
+        const pop = this.popups[i];
+        pop.life -= dt;
+        if (pop.life <= 0) {
+          this.popups.splice(i, 1);
+          continue;
+        }
+        pop.y -= 34 * dt;
       }
     }
   }
@@ -1429,6 +1454,7 @@
       checkpointMask: 0, // bitmask for sectors 1, 2, 3
       score: 0,
       activeDriftPoints: 0,
+      activeDriftBoostEarned: 0,
       driftTime: 0,
       driftGraceTimer: 0,
       driftMult: 1.0,
@@ -1527,14 +1553,16 @@
       let vFwd = car.vx * fx + car.vy * fy;
       let vLat = car.vx * rx + car.vy * ry;
 
-      // Boost state
+      // Boost state (requires minBoostToStart to ignite; runs smoothly until released or depleted)
       const wasBoosting = car.boosting;
-      const wantsBoost = input.boost && car.boost > 1;
+      const canStartBoost = car.boost >= C.minBoostToStart || wasBoosting;
+      const wantsBoost = input.boost && car.boost > 0.5 && canStartBoost;
       car.boosting = wantsBoost || car.speedPadBoostTimer > 0;
       if (wantsBoost && !wasBoosting) {
         audio.playBoost();
-        state.camera.shake = Math.max(state.camera.shake, 0.25);
-        particles.spawnRing(car.x, car.y, 12, 54, "#ffb800");
+        state.camera.shake = Math.max(state.camera.shake, 0.28);
+        particles.spawnRing(car.x, car.y, 12, 62, "#ffb800");
+        particles.spawnPopup(car.x, car.y - 30, "NITRO!", "#ffb800");
       }
       if (wantsBoost) {
         car.boost = Math.max(0, car.boost - C.boostBurnRate * dt);
@@ -1645,14 +1673,21 @@
         );
         const angleIntensity = MathUtil.clamp(car.slipAngle / 0.85, 0.35, 1.45);
         state.activeDriftPoints += CONFIG.DRIFT.scoreRate * angleIntensity * state.driftMult * dt;
-        car.boost = Math.min(C.maxBoost, car.boost + CONFIG.CAR.boostDriftGain * angleIntensity * dt);
+        const boostGain = CONFIG.CAR.boostDriftGain * angleIntensity * dt;
+        const beforeBoost = car.boost;
+        car.boost = Math.min(C.maxBoost, car.boost + boostGain);
+        state.activeDriftBoostEarned += boostGain;
+        if (beforeBoost < C.maxBoost && car.boost >= C.maxBoost) {
+          particles.spawnRing(car.x, car.y, 14, 58, "#39ff9f");
+          particles.spawnPopup(car.x, car.y - 34, "NITRO FULL!", "#39ff9f");
+        }
       } else {
         car.drifting = false;
         car.driftHeat = Math.max(0, car.driftHeat - dt * 0.65);
         if (state.activeDriftPoints > 0) {
           state.driftGraceTimer -= dt;
           if (state.driftGraceTimer <= 0) {
-            this._bankDrift(state, audio, callbacks);
+            this._bankDrift(state, particles, audio, callbacks);
           }
         }
       }
@@ -1690,7 +1725,7 @@
       }
 
       // Checkpoints & Lap completion
-      this._updateLapProgress(state, proj.fraction, audio, callbacks);
+      this._updateLapProgress(state, proj.fraction, particles, audio, callbacks);
 
       // Boost pickups
       this._checkPickups(state, particles, audio, callbacks, dt);
@@ -1702,15 +1737,52 @@
       this._checkObstacleCollisions(state, particles, audio, callbacks);
     },
 
-    _bankDrift(state, audio, callbacks) {
+    _bankDrift(state, particles, audio, callbacks) {
+      const car = state.car;
       const banked = Math.round(state.activeDriftPoints);
+      const dTime = state.driftTime;
       if (banked >= 25) {
         state.score += banked;
         if (banked > state.maxDriftBank) state.maxDriftBank = banked;
+
+        // Tiered Drift-Release Mini-Turbo bonus rewards sustained clean slides!
+        let bonusBoost = 0;
+        let turboDur = 0;
+        let tierColor = "#00f0ff";
+        let tierLabel = "";
+        if (dTime >= 2.6) {
+          bonusBoost = 20;
+          turboDur = 0.55;
+          tierColor = "#ff2a85";
+          tierLabel = "APEX TURBO!";
+        } else if (dTime >= 1.6) {
+          bonusBoost = 12;
+          turboDur = 0.38;
+          tierColor = "#ffb800";
+          tierLabel = "SUPER TURBO!";
+        } else if (dTime >= 0.75) {
+          bonusBoost = 6;
+          turboDur = 0.22;
+          tierColor = "#00f0ff";
+          tierLabel = "MINI-TURBO!";
+        }
+
+        if (bonusBoost > 0) {
+          car.boost = Math.min(CONFIG.CAR.maxBoost, car.boost + bonusBoost);
+          car.speedPadBoostTimer = Math.max(car.speedPadBoostTimer, turboDur);
+          car.vx += Math.cos(car.angle) * (turboDur * 195);
+          car.vy += Math.sin(car.angle) * (turboDur * 195);
+          particles.spawnRing(car.x, car.y, 12, 64, tierColor);
+          particles.spawnPopup(car.x, car.y - 36, `+${banked} ${tierLabel}`, tierColor);
+          callbacks.showToast(`${tierLabel} +${bonusBoost}% N2O`, "info");
+        } else {
+          particles.spawnPopup(car.x, car.y - 32, `+${banked} DRIFT`, "#00f0ff");
+          callbacks.showToast(`+${banked} DRIFT`, "info");
+        }
         audio.playDriftBank(state.driftMult);
-        callbacks.showToast(`+${banked} DRIFT`, "info");
       }
       state.activeDriftPoints = 0;
+      state.activeDriftBoostEarned = 0;
       state.driftTime = 0;
       state.driftMult = 1.0;
       state.driftGraceTimer = 0;
@@ -1756,7 +1828,7 @@
       car.prevRearRight = { x: rrx, y: rry };
     },
 
-    _updateLapProgress(state, newFrac, audio, callbacks) {
+    _updateLapProgress(state, newFrac, particles, audio, callbacks) {
       const car = state.car;
       const oldFrac = car.trackFraction;
       car.trackFraction = newFrac;
@@ -1769,7 +1841,7 @@
       // Detect forward crossing of start/finish line (0.9 -> 0.1 wrap)
       if (oldFrac > 0.8 && newFrac < 0.2 && state.checkpointMask === 7) {
         state.checkpointMask = 0;
-        if (state.activeDriftPoints > 0) this._bankDrift(state, audio, callbacks);
+        if (state.activeDriftPoints > 0) this._bankDrift(state, particles, audio, callbacks);
 
         if (state.lap >= state.track.def.laps) {
           callbacks.onLevelComplete();
@@ -1803,7 +1875,8 @@
           audio.playPickup();
           particles.spawnRing(p.x, p.y, 8, 56, "#00f0ff");
           particles.spawnBurst(p.x, p.y, 16, 70, 230, "#00f0ff", 0.2, 0.45, 2.2, 4.2);
-          callbacks.showToast("BOOST +34%", "info");
+          particles.spawnPopup(p.x, p.y - 20, `+${CONFIG.CAR.boostPickupGain}% N2O`, "#39ff9f");
+          callbacks.showToast(`BOOST +${CONFIG.CAR.boostPickupGain}%`, "info");
         }
       }
     },
@@ -1821,6 +1894,7 @@
           car.vy += Math.sin(pad.angle) * 180;
           audio.playSpeedPad();
           particles.spawnRing(pad.x, pad.y, 12, 68, "#39ff9f");
+          particles.spawnPopup(pad.x, pad.y - 24, "SPEED PAD!", "#39ff9f");
         }
       }
     },
@@ -1907,6 +1981,7 @@
             car.invulnTimer = C.invulnDuration;
             car.shield = Math.max(0, car.shield - 1);
             state.activeDriftPoints = 0;
+            state.activeDriftBoostEarned = 0;
             state.driftTime = 0;
             state.driftMult = 1;
             state.camera.shake = 0.85;
@@ -2661,6 +2736,19 @@
       ctx.save();
       ctx.translate(car.x, car.y);
 
+      // Full-tank radiant aura ring around chassis when Nitro hits 100%
+      if (car.boost >= CONFIG.CAR.maxBoost - 0.5 && !car.boosting) {
+        ctx.save();
+        const auraR = 31 + Math.sin(worldTime * 7) * 3;
+        ctx.strokeStyle = MathUtil.hexToRgba("#39ff9f", 0.42);
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 7]);
+        ctx.beginPath();
+        ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Diegetic drift-angle arc underneath chassis during active drift
       if (car.drifting && car.speed > 130) {
         ctx.save();
@@ -2882,6 +2970,17 @@
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (0.4 + 0.6 * a), 0, Math.PI * 2);
         ctx.fill();
+      }
+      if (particles.popups && particles.popups.length) {
+        ctx.font = "900 14px monospace";
+        ctx.textAlign = "center";
+        for (const pop of particles.popups) {
+          const a = Math.max(0, pop.life / pop.maxLife);
+          ctx.fillStyle = `rgba(4, 7, 18, ${a * 0.72})`;
+          ctx.fillText(pop.text, pop.x + 1.5, pop.y + 1.5);
+          ctx.fillStyle = MathUtil.hexToRgba(pop.color, a);
+          ctx.fillText(pop.text, pop.x, pop.y);
+        }
       }
       ctx.restore();
     }
@@ -3304,20 +3403,26 @@
         this.el.hudSpeedArc.classList.toggle("boost-color", car.boosting);
       }
 
-      // Boost gauge + live state label
+      // Boost gauge + live ready/full/low state feedback
       const boostPct = Math.round((car.boost / CONFIG.CAR.maxBoost) * 100);
+      const isFull = boostPct >= 100;
+      const isReady = boostPct >= CONFIG.CAR.minBoostToStart;
       this.el.hudBoostPct.textContent = `${boostPct}%`;
       this.el.hudBoostFill.style.width = `${boostPct}%`;
       this.el.hudBoostFill.classList.toggle("active", car.boosting);
-      this.el.hudBoostFill.classList.toggle("low", !car.boosting && boostPct < 20);
+      this.el.hudBoostFill.classList.toggle("full", !car.boosting && isFull);
+      this.el.hudBoostFill.classList.toggle("ready", !car.boosting && isReady && !isFull);
+      this.el.hudBoostFill.classList.toggle("low", !car.boosting && !isReady);
       if (this.el.hudBoostLabel) {
         this.el.hudBoostLabel.textContent = car.boosting
           ? "NITRO IGNITED"
-          : boostPct < 20
-            ? "LOW NITRO"
+          : isFull
+            ? "NITRO FULL · SHIFT"
             : car.drifting
-              ? "CHARGING..."
-              : "NITRO BOOST";
+              ? `CHARGING +${Math.round(state.activeDriftBoostEarned)}%`
+              : isReady
+                ? "NITRO READY"
+                : "LOW NITRO";
       }
 
       // Drift combo badge
@@ -3561,6 +3666,7 @@
       this.state.checkpointMask = 0;
       this.state.score = 0;
       this.state.activeDriftPoints = 0;
+      this.state.activeDriftBoostEarned = 0;
       this.state.driftTime = 0;
       this.state.driftGraceTimer = 0;
       this.state.driftMult = 1.0;

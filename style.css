@@ -1394,6 +1394,17 @@ body {
   box-shadow: 0 0 22px rgba(255, 184, 0, 0.92);
 }
 
+.boost-fill.full {
+  background: linear-gradient(90deg, var(--neon-lime), #a6ffdf, var(--neon-cyan));
+  box-shadow: 0 0 20px rgba(57, 255, 159, 0.85);
+  animation: pulseDrift 0.7s ease-in-out infinite alternate;
+}
+
+.boost-fill.ready {
+  background: linear-gradient(90deg, var(--neon-cyan), #4cf7ff, var(--neon-magenta));
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.72);
+}
+
 .boost-fill.low {
   background: linear-gradient(90deg, #ff3b5c, #ff8ca0);
   box-shadow: 0 0 10px rgba(255, 59, 92, 0.55);
