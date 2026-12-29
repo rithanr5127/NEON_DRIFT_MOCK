@@ -34,11 +34,22 @@ NEON_DRIFT_/
 
 | # | Circuit Name | Difficulty | Laps | BPM | Obstacle 1 | Obstacle 2 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 01 | **NEON ACADEMY** | ACADEMY | 1 | 118 | Static Barrier | Energy Gate |
-| 02 | **PULSE CIRCUIT** | STREET | 2 | 121 | Moving Barrier | Laser Gate |
+| 01 | **NEON ACADEMY** | ACADEMY | 1 (No timer) | 118 | Static Barrier | Energy Gate |
+| 02 | **PULSE CIRCUIT** | STREET | 2 (75s timer) | 121 | Moving Barrier | Laser Gate |
 | 03 | **SHADOW RUSH** | PRO | 3 | 126 | Rotating Blocker | Moving Lasers |
 | 04 | **VELOCITY STORM** | ELITE | 3 | 128 | Sliding Barrier | Pulse Hazard |
 | 05 | **HYPERNOVA FINAL** | APEX | 3 | 134 | Rotating Laser Barrier | Moving Energy Wall |
+
+## Achievements & Progress (`localStorage`)
+
+- **Sideways Rookie:** Bank your first drift combo
+- **Drift Sovereign:** Bank a single drift of 400+ points
+- **Nitro Hunter:** Collect 5 boost energy orbs
+- **Academy Graduate:** Complete Level 01 (`NEON ACADEMY`)
+- **Neon Legend:** Score 2,500+ points in a single run
+- **Hypernova Champion:** Complete all 5 neon circuits
+
+Levels unlock sequentially after completing the previous circuit, with best times, best scores, earned awards, and audio preferences saved automatically in your browser.
 
 ## Controls
 
