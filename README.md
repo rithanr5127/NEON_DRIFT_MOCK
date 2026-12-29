@@ -37,7 +37,7 @@ NEON_DRIFT_/
 | 01 | **NEON ACADEMY** | ACADEMY | 1 | 118 | Static Barrier | Energy Gate |
 | 02 | **PULSE CIRCUIT** | STREET | 2 | 121 | Moving Barrier | Laser Gate |
 | 03 | **SHADOW RUSH** | PRO | 3 | 126 | Rotating Blocker | Moving Lasers |
-| 04 | **HYPERION APEX** | ELITE | 3 | 128 | Pulse Core | Dual Rotor |
+| 04 | **VELOCITY STORM** | ELITE | 3 | 128 | Sliding Barrier | Pulse Hazard |
 | 05 | **ECLIPSE CITADEL** | APEX | 3 | 132 | Apex Crusher | Cross Laser |
 
 ## Controls
