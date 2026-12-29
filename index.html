@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#070812">
+  <meta name="theme-color" content="#05060f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="description" content="NEON DRIFT — Modular HTML5 Canvas 2D arcade drift racer featuring 5 uniquely named circuits, precision drift physics, boost collection, and procedural synthwave audio.">
-  <title>NEON DRIFT</title>
+  <meta name="description" content="NEON DRIFT — Futuristic 2D arcade drift racer featuring 5 uniquely named neon circuits, precision slip-angle physics, nitro boost collection, dual circuit hazards, and procedural synthwave audio.">
+  <title>NEON DRIFT — Futuristic Arcade Drift Racer</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Full-viewport HTML5 Canvas rendering surface -->
+    <!-- Full-viewport HTML5 Canvas rendering surface (live flyover on homepage + gameplay) -->
     <canvas id="gameCanvas" aria-label="NEON DRIFT game canvas"></canvas>
 
     <!-- Subtle scanline/vignette polish layer (pointer-events: none) -->
@@ -90,37 +90,228 @@
       <span id="countdownText" class="countdown-text">3</span>
     </div>
 
-    <!-- Main Menu Overlay -->
-    <main id="menuOverlay" class="overlay menu-overlay">
-      <div class="panel menu-panel">
-        <div class="brand-block">
-          <p class="eyebrow">MODULAR 2D ARCADE DRIFT RACER</p>
-          <h1 class="game-title">NEON<span>DRIFT</span></h1>
-          <p class="subtitle">Master counter-steer slip angles, chain nitro boosts, and evade dual circuit hazards across five escalating neon tracks.</p>
+    <!-- Futuristic Gaming Homepage & Main Menu Overlay -->
+    <main id="menuOverlay" class="home-overlay" aria-label="NEON DRIFT Homepage">
+      <!-- Animated CSS Neon Horizon & Light Streaks Layer -->
+      <div class="home-fx" aria-hidden="true">
+        <div class="fx-orb fx-orb-cyan"></div>
+        <div class="fx-orb fx-orb-magenta"></div>
+        <div class="fx-horizon-grid"></div>
+        <div class="fx-streak fx-streak-1"></div>
+        <div class="fx-streak fx-streak-2"></div>
+        <div class="fx-streak fx-streak-3"></div>
+      </div>
+
+      <!-- Sticky Top Navigation Bar -->
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a href="#home" class="nav-brand" data-nav-link="home" aria-label="NEON DRIFT Home">
+          <svg class="brand-svg" viewBox="0 0 44 44" width="34" height="34" aria-hidden="true">
+            <defs>
+              <linearGradient id="ndLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#00f0ff"/>
+                <stop offset="55%" stop-color="#39ff9f"/>
+                <stop offset="100%" stop-color="#ff2a85"/>
+              </linearGradient>
+            </defs>
+            <polygon points="22,2 41,12 41,32 22,42 3,32 3,12" fill="rgba(7,12,28,0.88)" stroke="url(#ndLogoGrad)" stroke-width="2.2"/>
+            <path d="M12 30 L17 14 L25 27 L31 13" fill="none" stroke="url(#ndLogoGrad)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="32" cy="30" r="2.2" fill="#ff2a85"/>
+          </svg>
+          <span class="nav-brand-text">NEON<span>DRIFT</span></span>
+        </a>
+
+        <div class="nav-links" id="navLinks">
+          <a href="#home" class="nav-link active" data-nav-link="home">HOME</a>
+          <a href="#profile" class="nav-link" data-nav-link="profile">PROFILE</a>
+          <a href="#circuits" class="nav-link" data-nav-link="circuits">CIRCUITS</a>
+          <a href="#controls" class="nav-link" data-nav-link="controls">CONTROLS</a>
         </div>
 
-        <section class="level-select" aria-label="Select Circuit">
-          <div class="section-head">
-            <span class="hud-label">SELECT CIRCUIT</span>
-            <span class="hud-label hud-accent">5 TRACKS · 2 HAZARDS EACH</span>
+        <div class="nav-actions">
+          <button type="button" id="btnToggleMusic" class="nav-chip" title="Toggle Synthwave Music">MUSIC: ON</button>
+          <button type="button" id="btnToggleSfx" class="nav-chip" title="Toggle Sound Effects">SFX: ON</button>
+          <button type="button" id="btnNavPlay" class="btn btn-primary btn-nav-play">PLAY NOW</button>
+        </div>
+      </nav>
+
+      <!-- Scrollable Futuristic Homepage Body -->
+      <div class="home-scroll" id="homeScroll">
+        <!-- HERO SECTION -->
+        <section id="home" class="home-hero">
+          <div class="hero-content">
+            <div class="hero-status-pill">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span>ARCADE SERIES · 5 CIRCUITS · 2 HAZARDS EACH</span>
+            </div>
+
+            <!-- Hero NEON DRIFT Logo Lockup -->
+            <div class="hero-logo-wrap">
+              <svg class="hero-emblem" viewBox="0 0 120 64" width="120" height="64" aria-hidden="true">
+                <defs>
+                  <linearGradient id="heroGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#00f0ff"/>
+                    <stop offset="50%" stop-color="#ffffff"/>
+                    <stop offset="100%" stop-color="#ff2a85"/>
+                  </linearGradient>
+                </defs>
+                <polygon points="10,44 38,16 74,16 110,40 94,48 26,48" fill="rgba(0,240,255,0.08)" stroke="url(#heroGrad)" stroke-width="2.2"/>
+                <path d="M20 40 L52 24 L82 24 L98 37" fill="none" stroke="#00f0ff" stroke-width="2.5" stroke-linecap="round"/>
+                <line x1="6" y1="54" x2="54" y2="54" stroke="#00f0ff" stroke-width="2" stroke-linecap="round"/>
+                <line x1="62" y1="54" x2="114" y2="54" stroke="#ff2a85" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="34" cy="46" r="4.5" fill="#05060f" stroke="#39ff9f" stroke-width="2"/>
+                <circle cx="84" cy="46" r="4.5" fill="#05060f" stroke="#ff2a85" stroke-width="2"/>
+              </svg>
+              <h1 class="game-title hero-title">NEON<span>DRIFT</span></h1>
+            </div>
+
+            <p class="hero-subtitle">
+              Push sideways through glowing cyber circuits at breakneck velocity. Hold precision slip angles, ignite nitro boost chains, and thread dual animated hazards across five escalating neon tracks.
+            </p>
+
+            <!-- Active Selected Circuit Launch Readout -->
+            <div class="selected-circuit-bar" id="selectedCircuitBar">
+              <div class="selected-circuit-meta">
+                <span class="hud-label">SELECTED CIRCUIT</span>
+                <span class="selected-circuit-name" id="heroSelectedName">01 · CYBER OVERPASS</span>
+              </div>
+              <div class="selected-circuit-tags">
+                <span class="tag-pill" id="heroSelectedDiff">ROOKIE</span>
+                <span class="tag-pill tag-muted" id="heroSelectedLaps">2 LAPS</span>
+                <span class="tag-pill tag-danger" id="heroSelectedBpm">118 BPM</span>
+              </div>
+            </div>
+
+            <div class="hero-cta-row">
+              <button type="button" id="btnStart" class="btn btn-primary btn-hero-play">
+                <span>PLAY NOW</span>
+                <span class="btn-arrow" aria-hidden="true">&#9654;</span>
+              </button>
+              <a href="#circuits" class="btn btn-secondary btn-hero-sec" data-nav-link="circuits">EXPLORE CIRCUITS</a>
+            </div>
+
+            <!-- Live Racing Specs Strip -->
+            <div class="hero-stats-strip">
+              <div class="hero-stat">
+                <span class="hero-stat-num mono">05</span>
+                <span class="hero-stat-label">UNIQUE CIRCUITS</span>
+              </div>
+              <div class="hero-stat">
+                <span class="hero-stat-num mono">02</span>
+                <span class="hero-stat-label">HAZARDS / TRACK</span>
+              </div>
+              <div class="hero-stat">
+                <span class="hero-stat-num mono">x5.0</span>
+                <span class="hero-stat-label">MAX DRIFT MULT</span>
+              </div>
+              <div class="hero-stat">
+                <span class="hero-stat-num mono">60HZ</span>
+                <span class="hero-stat-label">FIXED PHYSICS</span>
+              </div>
+            </div>
           </div>
-          <div id="levelGrid" class="level-grid"></div>
         </section>
 
-        <div class="menu-actions">
-          <button type="button" id="btnStart" class="btn btn-primary">LAUNCH RACE</button>
-          <button type="button" id="btnToggleMusic" class="btn btn-ghost">MUSIC: ON</button>
-          <button type="button" id="btnToggleSfx" class="btn btn-ghost">SFX: ON</button>
-        </div>
+        <!-- GAME PROFILE SECTION -->
+        <section id="profile" class="home-section">
+          <div class="section-header">
+            <p class="eyebrow">GAME PROFILE</p>
+            <h2 class="section-title">BUILT FOR HIGH-SPEED PRECISION</h2>
+            <p class="section-desc">
+              A pure vanilla HTML5 Canvas, CSS3, and JavaScript drift engine crafted for zero-latency responsiveness on both Windows desktop and mobile touch screens.
+            </p>
+          </div>
 
-        <div class="controls-strip">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>ARROWS</kbd> Drive</span>
-          <span><kbd>SPACE</kbd> Drift</span>
-          <span><kbd>SHIFT</kbd> Boost</span>
-          <span><kbd>P</kbd> Pause</span>
-          <span><kbd>R</kbd> Restart</span>
-          <span><kbd>M</kbd> Mute</span>
-        </div>
+          <div class="profile-grid">
+            <article class="profile-card">
+              <span class="profile-index mono">01</span>
+              <h3 class="profile-title">ADVANCED DRIFT PHYSICS</h3>
+              <p class="profile-text">
+                Heading and velocity vectors decouple into forward thrust and lateral slip. Handbrake or corner hard to slide tail-out, paint heat-shifted tire skids, and bank combos up to <strong>x5.0</strong>.
+              </p>
+            </article>
+            <article class="profile-card">
+              <span class="profile-index mono">02</span>
+              <h3 class="profile-title">NITRO BOOST &amp; SPEED PADS</h3>
+              <p class="profile-text">
+                Clean drifts trickle nitro energy into your tank. Collect respawning diamond orbs and slice across animated neon speed pads to unleash <strong>1.4&times;</strong> top-speed surges with speed lines.
+              </p>
+            </article>
+            <article class="profile-card">
+              <span class="profile-index mono">03</span>
+              <h3 class="profile-title">DUAL CIRCUIT HAZARDS</h3>
+              <p class="profile-text">
+                Every track features exact dual-circle car-capsule collision against <strong>exactly two</strong> escalating obstacles — static pylons, chicane barriers, oscillating sweepers, pulse cores, and laser rotors.
+              </p>
+            </article>
+            <article class="profile-card">
+              <span class="profile-index mono">04</span>
+              <h3 class="profile-title">SYNTHWAVE WEB AUDIO</h3>
+              <p class="profile-text">
+                Zero external audio downloads. A procedural Web Audio synthesizer drives real-time engine hum, drift tire screech, impact SFX, and tempo-scaled <strong>118–132 BPM</strong> background music.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <!-- CIRCUITS & RACING INFORMATION SECTION -->
+        <section id="circuits" class="home-section">
+          <div class="section-header">
+            <p class="eyebrow">RACING INFORMATION</p>
+            <h2 class="section-title">FIVE ESCALATING NEON CIRCUITS</h2>
+            <p class="section-desc">
+              Select any circuit to preview its live neon track behind the homepage, inspect its two active obstacles, view your best record, and launch immediately.
+            </p>
+          </div>
+
+          <div id="levelGrid" class="level-grid" role="list" aria-label="Select Circuit"></div>
+        </section>
+
+        <!-- CONTROLS & TIPS SECTION -->
+        <section id="controls" class="home-section">
+          <div class="section-header">
+            <p class="eyebrow">DRIVER BRIEFING</p>
+            <h2 class="section-title">CONTROLS &amp; TELEMETRY</h2>
+          </div>
+
+          <div class="controls-grid">
+            <div class="info-panel">
+              <h3 class="info-panel-title">WINDOWS / DESKTOP</h3>
+              <ul class="key-list">
+                <li><span class="key-group"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>ARROWS</kbd></span><span>Drive, steer &amp; reverse</span></li>
+                <li><span class="key-group"><kbd>SPACE</kbd></span><span>Handbrake drift initiation</span></li>
+                <li><span class="key-group"><kbd>SHIFT</kbd> / <kbd>B</kbd></span><span>Ignite nitro boost</span></li>
+                <li><span class="key-group"><kbd>P</kbd> / <kbd>ESC</kbd></span><span>Pause / resume race</span></li>
+                <li><span class="key-group"><kbd>R</kbd></span><span>Instant circuit restart</span></li>
+                <li><span class="key-group"><kbd>M</kbd></span><span>Mute / unmute all audio</span></li>
+              </ul>
+            </div>
+
+            <div class="info-panel">
+              <h3 class="info-panel-title">MOBILE &amp; TOUCH</h3>
+              <p class="info-panel-copy">
+                Adaptive multi-touch controls appear automatically on phones and tablets during gameplay — left thumb steering paddles (<strong>&#9664; / &#9654;</strong>) and right thumb <strong>GAS</strong>, <strong>BRK</strong>, <strong>DRFT</strong>, and <strong>N2O</strong> triggers supporting both portrait and landscape play.
+              </p>
+              <div class="tips-row">
+                <div class="tip-chip"><strong>ANTI-CHEAT LAPS:</strong> Hit all 3 track sectors to count each lap.</div>
+                <div class="tip-chip"><strong>4 SHIELD PIPS:</strong> Obstacle hits trigger brief invulnerability; 0 pips wrecks the chassis.</div>
+                <div class="tip-chip"><strong>LOCAL RECORDS:</strong> Best times &amp; scores save automatically in your browser.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bottom-cta">
+            <h3 class="bottom-cta-title">READY TO HIT THE GRID?</h3>
+            <button type="button" id="btnFooterPlay" class="btn btn-primary btn-hero-play">
+              <span>PLAY NOW</span>
+              <span class="btn-arrow" aria-hidden="true">&#9654;</span>
+            </button>
+          </div>
+        </section>
+
+        <footer class="home-footer">
+          <span>NEON DRIFT · VANILLA HTML5 CANVAS · CSS3 · JAVASCRIPT</span>
+          <span>5 CIRCUITS · 2 OBSTACLES EACH · DESKTOP &amp; MOBILE READY</span>
+        </footer>
       </div>
     </main>
 
