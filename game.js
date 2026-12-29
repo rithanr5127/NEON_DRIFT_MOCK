@@ -275,61 +275,62 @@
     {
       id: 2,
       code: "03",
-      name: "QUANTUM RING",
+      name: "SHADOW RUSH",
       difficulty: "PRO",
       laps: 3,
-      trackHalfWidth: 118,
-      bpm: 124,
+      trackHalfWidth: 112,
+      speedMult: 1.12,
+      bpm: 126,
       palette: {
         primary: "#ffb800",
         secondary: "#ff2a85",
-        accent: "#00f0ff",
-        grid: "#3c2b10",
-        road: "#191522",
+        accent: "#9b5cff",
+        grid: "#2c1b3a",
+        road: "#14101e",
         roadEdge: "#ffb800",
-        curbA: "#ffb800",
-        curbB: "#2b2024",
-        bgTop: "#140d0a",
-        bgBot: "#06050d",
+        curbA: "#ff2a85",
+        curbB: "#20152b",
+        bgTop: "#110818",
+        bgBot: "#05030a",
       },
       controlPoints: [
-        [-420, -420], [180, -430], [590, -250], [720, 120],
-        [490, 420], [60, 260], [-140, 440], [-570, 340],
-        [-730, -20], [-590, -280],
+        [-440, -430], [160, -440], [600, -280], [740, 80],
+        [490, 410], [80, 220], [-140, 450], [-580, 350],
+        [-750, -10], [-560, -290],
       ],
       boostPickups: [
         { t: 0.11, offset: -34 },
-        { t: 0.30, offset: 40 },
-        { t: 0.48, offset: -32 },
-        { t: 0.70, offset: 36 },
+        { t: 0.30, offset: 38 },
+        { t: 0.48, offset: -30 },
+        { t: 0.70, offset: 34 },
         { t: 0.89, offset: 0 },
       ],
       speedPads: [
         { t: 0.19, offset: 0 },
         { t: 0.59, offset: 0 },
       ],
-      // EXACTLY 2 obstacles (rotating laser arm + medium sweeper gate)
+      // EXACTLY 2 obstacles: predictable Rotating Blocker + oscillating Moving Lasers
       obstacles: [
         {
           type: "rotator",
-          label: "Laser Arm",
+          label: "Rotating Blocker",
           t: 0.32,
           offset: 0,
-          armLength: 68,
-          thickness: 11,
-          angularSpeed: 1.55,
+          armLength: 66,
+          thickness: 12,
+          angularSpeed: 1.7,
           phase: 0,
           doubleEnded: false,
         },
         {
           type: "sweeper",
-          label: "Plasma Gate",
+          label: "Moving Lasers",
           t: 0.72,
-          amplitude: 72,
-          speed: 1.85,
+          amplitude: 68,
+          speed: 1.95,
           phase: Math.PI * 0.5,
-          halfLength: 44,
-          thickness: 12,
+          halfLength: 46,
+          thickness: 11,
         },
       ],
     },
@@ -1597,8 +1598,9 @@
         car.boost = Math.max(0, car.boost - C.boostBurnRate * dt);
       }
 
-      const maxSpd = C.maxSpeed * (car.boosting ? C.boostSpeedMult : 1);
-      const accel = C.accel * (car.boosting ? C.boostAccelMult : 1);
+      const lvlSpeedMult = track.def.speedMult || 1;
+      const maxSpd = C.maxSpeed * lvlSpeedMult * (car.boosting ? C.boostSpeedMult : 1);
+      const accel = C.accel * lvlSpeedMult * (car.boosting ? C.boostAccelMult : 1);
 
       // Longitudinal torque curve acceleration / progressive braking
       const speedNorm = MathUtil.clamp(Math.abs(vFwd) / maxSpd, 0, 1);

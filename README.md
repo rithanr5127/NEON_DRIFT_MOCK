@@ -36,7 +36,7 @@ NEON_DRIFT_/
 | --- | --- | --- | --- | --- | --- | --- |
 | 01 | **NEON ACADEMY** | ACADEMY | 1 | 118 | Static Barrier | Energy Gate |
 | 02 | **PLASMA CANYON** | STREET | 2 | 121 | Energy Barrier | Slow Sweeper |
-| 03 | **QUANTUM RING** | PRO | 3 | 124 | Laser Arm | Plasma Gate |
+| 03 | **SHADOW RUSH** | PRO | 3 | 126 | Rotating Blocker | Moving Lasers |
 | 04 | **HYPERION APEX** | ELITE | 3 | 128 | Pulse Core | Dual Rotor |
 | 05 | **ECLIPSE CITADEL** | APEX | 3 | 132 | Apex Crusher | Cross Laser |
 
