@@ -2428,10 +2428,10 @@
       const ctx = this.ctx;
       const track = state.track;
       const b = track.bounds;
-      const size = this.width < 640 ? 94 : 138;
+      const size = this.width < 640 ? 86 : 138;
       const pad = this.width < 640 ? 10 : 18;
       const x0 = this.width - size - pad;
-      const y0 = this.width < 640 ? 128 : this.height - size - pad;
+      const y0 = this.width < 640 ? 88 : this.height - size - pad;
 
       const worldW = b.maxX - b.minX;
       const worldH = b.maxY - b.minY;
@@ -2498,16 +2498,23 @@
         hud: document.getElementById("hud"),
         telemetryBar: document.getElementById("telemetryBar"),
         hudLevelIndex: document.getElementById("hudLevelIndex"),
+        hudLevelDiff: document.getElementById("hudLevelDiff"),
         hudLevelName: document.getElementById("hudLevelName"),
         hudLap: document.getElementById("hudLap"),
         hudLapTotal: document.getElementById("hudLapTotal"),
+        hudSectors: document.getElementById("hudSectors"),
         hudTime: document.getElementById("hudTime"),
         hudScore: document.getElementById("hudScore"),
         hudShield: document.getElementById("hudShield"),
+        hudStatusPill: document.getElementById("hudStatusPill"),
+        hudStatusText: document.getElementById("hudStatusText"),
         hudSpeed: document.getElementById("hudSpeed"),
+        hudSpeedArc: document.getElementById("hudSpeedArc"),
+        hudBoostLabel: document.getElementById("hudBoostLabel"),
         hudBoostPct: document.getElementById("hudBoostPct"),
         hudBoostFill: document.getElementById("hudBoostFill"),
         hudObstacles: document.getElementById("hudObstacles"),
+        hudBestTime: document.getElementById("hudBestTime"),
         driftBadge: document.getElementById("driftBadge"),
         driftPoints: document.getElementById("driftPoints"),
         driftMultiplier: document.getElementById("driftMultiplier"),
@@ -2558,6 +2565,7 @@
 
         btnMute: document.getElementById("btnMute"),
         muteIcon: document.getElementById("muteIcon"),
+        btnRestartHud: document.getElementById("btnRestartHud"),
         btnPause: document.getElementById("btnPause"),
         touchControls: document.getElementById("touchControls"),
       };
@@ -2749,12 +2757,52 @@
       const car = state.car;
 
       this.el.hudLevelIndex.textContent = `LVL ${lvl.code} / 05`;
+      if (this.el.hudLevelDiff) this.el.hudLevelDiff.textContent = lvl.difficulty;
       this.el.hudLevelName.textContent = lvl.name;
+      this.el.hudLevelName.style.color = lvl.palette.primary;
       this.el.hudLap.textContent = String(state.lap);
       this.el.hudLapTotal.textContent = String(lvl.laps);
       this.el.hudTime.textContent = MathUtil.formatTime(state.raceTime);
       this.el.hudScore.textContent = Math.round(state.score).toLocaleString();
       this.el.hudObstacles.textContent = `${state.track.obstacles.length} ACTIVE`;
+
+      // Best time for current circuit
+      if (this.el.hudBestTime) {
+        const best = state.save.bestTimes[lvl.id];
+        this.el.hudBestTime.textContent = best ? MathUtil.formatTime(best) : "--:--.-";
+      }
+
+      // Live 3-sector checkpoint lights
+      if (this.el.hudSectors) {
+        const dots = this.el.hudSectors.children;
+        for (let i = 0; i < dots.length; i++) {
+          dots[i].classList.toggle("cleared", Boolean(state.checkpointMask & (1 << i)));
+        }
+      }
+
+      // Live Game Status Indicator
+      if (this.el.hudStatusPill && this.el.hudStatusText) {
+        let label = "RACING";
+        let cls = "status-racing";
+        if (state.mode === "countdown") {
+          label = "READY";
+          cls = "status-ready";
+        } else if (state.mode === "paused") {
+          label = "PAUSED";
+          cls = "status-paused";
+        } else if (car.invulnTimer > 0.35) {
+          label = "SHIELD HIT";
+          cls = "status-hit";
+        } else if (car.boosting) {
+          label = "BOOSTING";
+          cls = "status-boosting";
+        } else if (car.drifting) {
+          label = "DRIFTING";
+          cls = "status-drifting";
+        }
+        this.el.hudStatusText.textContent = label;
+        this.el.hudStatusPill.className = `status-pill ${cls}`;
+      }
 
       // Shield pips
       const pips = this.el.hudShield.children;
@@ -2763,13 +2811,32 @@
         pips[i].classList.toggle("critical", car.shield === 1 && i === 0);
       }
 
-      // Speed & Boost
+      // Speed digital readout + SVG arc gauge (max arc dash length = 107)
       const kmh = Math.round(car.speed * 0.42);
-      const boostPct = Math.round((car.boost / CONFIG.CAR.maxBoost) * 100);
+      const maxVisualSpeed = CONFIG.CAR.maxSpeed * CONFIG.CAR.boostSpeedMult;
+      const speedRatio = MathUtil.clamp(car.speed / maxVisualSpeed, 0, 1);
       this.el.hudSpeed.textContent = String(kmh);
+      if (this.el.hudSpeedArc) {
+        const dashOffset = Math.round((1 - speedRatio) * 107);
+        this.el.hudSpeedArc.setAttribute("stroke-dashoffset", String(dashOffset));
+        this.el.hudSpeedArc.classList.toggle("boost-color", car.boosting);
+      }
+
+      // Boost gauge + live state label
+      const boostPct = Math.round((car.boost / CONFIG.CAR.maxBoost) * 100);
       this.el.hudBoostPct.textContent = `${boostPct}%`;
       this.el.hudBoostFill.style.width = `${boostPct}%`;
       this.el.hudBoostFill.classList.toggle("active", car.boosting);
+      this.el.hudBoostFill.classList.toggle("low", !car.boosting && boostPct < 20);
+      if (this.el.hudBoostLabel) {
+        this.el.hudBoostLabel.textContent = car.boosting
+          ? "NITRO IGNITED"
+          : boostPct < 20
+            ? "LOW NITRO"
+            : car.drifting
+              ? "CHARGING..."
+              : "NITRO BOOST";
+      }
 
       // Drift combo badge
       const showDrift = state.activeDriftPoints >= 10;
@@ -2821,6 +2888,11 @@
 
       window.addEventListener("resize", this._onResize);
       window.addEventListener("orientationchange", this._onResize);
+      const appShell = document.getElementById("app");
+      if (typeof ResizeObserver !== "undefined" && appShell) {
+        this._resizeObserver = new ResizeObserver(() => this._onResize());
+        this._resizeObserver.observe(appShell);
+      }
       this._onResize();
 
       this.ui.syncAudioButtons(this.saveData.musicOn, this.saveData.sfxOn);
@@ -2914,9 +2986,23 @@
       this.ui.el.btnPauseMusic.addEventListener("click", toggleMusic);
       this.ui.el.btnToggleSfx.addEventListener("click", toggleSfx);
       this.ui.el.btnPauseSfx.addEventListener("click", toggleSfx);
-      this.ui.el.btnMute.addEventListener("click", toggleAllMute);
+      this.ui.el.btnMute.addEventListener("click", (e) => {
+        toggleAllMute();
+        e.currentTarget.blur();
+      });
 
-      this.ui.el.btnPause.addEventListener("click", () => this.togglePause());
+      if (this.ui.el.btnRestartHud) {
+        this.ui.el.btnRestartHud.addEventListener("click", (e) => {
+          unlockAudio();
+          this.startRace();
+          e.currentTarget.blur();
+        });
+      }
+
+      this.ui.el.btnPause.addEventListener("click", (e) => {
+        this.togglePause();
+        e.currentTarget.blur();
+      });
       this.ui.el.btnResume.addEventListener("click", () => this.togglePause());
       this.ui.el.btnRestartPause.addEventListener("click", () => this.startRace());
       this.ui.el.btnMenuPause.addEventListener("click", () => this.returnToMenu());
@@ -3028,10 +3114,12 @@
         this.input.reset();
         this.audio.setMusicPlaying(false);
         this.ui.syncMode(this.state);
+        this.ui.updateHud(this.state);
       } else if (this.state.mode === "paused") {
         this.state.mode = this._prevActiveMode || "playing";
         this.audio.setMusicPlaying(true);
         this.ui.syncMode(this.state);
+        this.ui.updateHud(this.state);
       }
     }
 

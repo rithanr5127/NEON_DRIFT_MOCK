@@ -21,21 +21,35 @@
     <!-- Top Gameplay HUD (active during countdown/playing/paused) -->
     <header id="hud" class="hud hidden" aria-live="off">
       <div class="hud-group hud-left">
-        <div class="hud-card hud-level-card">
-          <span class="hud-label" id="hudLevelIndex">LVL 01 / 05</span>
+        <div class="hud-card hud-level-card" id="hudLevelCard">
+          <div class="hud-level-top">
+            <span class="hud-label" id="hudLevelIndex">LVL 01 / 05</span>
+            <span class="hud-diff-badge" id="hudLevelDiff">ROOKIE</span>
+          </div>
           <span class="hud-value hud-level-name" id="hudLevelName">CYBER OVERPASS</span>
         </div>
-        <div class="hud-card">
-          <span class="hud-label">LAP</span>
+        <div class="hud-card hud-lap-card">
+          <div class="hud-lap-row">
+            <span class="hud-label">LAP</span>
+            <div class="sector-dots" id="hudSectors" role="img" aria-label="Track sector checkpoints">
+              <span class="sector-dot" title="Sector 1"></span>
+              <span class="sector-dot" title="Sector 2"></span>
+              <span class="sector-dot" title="Sector 3"></span>
+            </div>
+          </div>
           <span class="hud-value"><span id="hudLap">1</span><span class="hud-dim"> / <span id="hudLapTotal">3</span></span></span>
         </div>
-        <div class="hud-card">
+        <div class="hud-card hud-time-card">
           <span class="hud-label">TIME</span>
           <span class="hud-value mono" id="hudTime">00:00.0</span>
         </div>
       </div>
 
       <div class="hud-group hud-center">
+        <div id="hudStatusPill" class="status-pill status-ready" aria-live="polite">
+          <span class="status-pill-dot" aria-hidden="true"></span>
+          <span id="hudStatusText">READY</span>
+        </div>
         <div id="driftBadge" class="drift-badge hidden">
           <span class="drift-tag">DRIFT</span>
           <span class="drift-pts" id="driftPoints">+0</span>
@@ -45,7 +59,7 @@
       </div>
 
       <div class="hud-group hud-right">
-        <div class="hud-card">
+        <div class="hud-card hud-score-card">
           <span class="hud-label">SCORE</span>
           <span class="hud-value mono" id="hudScore">0</span>
         </div>
@@ -57,6 +71,9 @@
           <button type="button" id="btnMute" class="icon-btn" title="Toggle Audio (M)" aria-label="Toggle Audio" aria-pressed="false">
             <span id="muteIcon">SFX</span>
           </button>
+          <button type="button" id="btnRestartHud" class="icon-btn" title="Restart Circuit (R)" aria-label="Restart Circuit">
+            <span>&#8635;</span>
+          </button>
           <button type="button" id="btnPause" class="icon-btn" title="Pause (P / Esc)" aria-label="Pause Game">
             <span>II</span>
           </button>
@@ -64,24 +81,36 @@
       </div>
     </header>
 
-    <!-- Bottom Telemetry Bar (speed + boost gauge) -->
+    <!-- Bottom Telemetry Cockpit Bar (SVG speed arc + nitro boost + hazards/best) -->
     <div id="telemetryBar" class="telemetry-bar hidden">
       <div class="telemetry-speed">
-        <span class="speed-num mono" id="hudSpeed">0</span>
-        <span class="speed-unit">KM/H</span>
+        <svg class="speed-gauge" viewBox="0 0 88 54" width="88" height="54" aria-hidden="true">
+          <path class="gauge-track" d="M 10 46 A 34 34 0 0 1 78 46" fill="none" stroke-width="6" stroke-linecap="round"/>
+          <path id="hudSpeedArc" class="gauge-fill" d="M 10 46 A 34 34 0 0 1 78 46" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="107" stroke-dashoffset="107"/>
+        </svg>
+        <div class="speed-readout">
+          <span class="speed-num mono" id="hudSpeed">0</span>
+          <span class="speed-unit">KM/H</span>
+        </div>
       </div>
       <div class="telemetry-boost">
         <div class="boost-header">
-          <span class="hud-label">NITRO BOOST</span>
+          <span class="hud-label" id="hudBoostLabel">NITRO BOOST</span>
           <span class="hud-label mono" id="hudBoostPct">50%</span>
         </div>
         <div class="boost-track">
           <div id="hudBoostFill" class="boost-fill" style="width: 50%"></div>
         </div>
       </div>
-      <div class="telemetry-obstacles">
-        <span class="hud-label">HAZARDS</span>
-        <span class="hud-value hud-hazard-count" id="hudObstacles">2 ACTIVE</span>
+      <div class="telemetry-meta">
+        <div class="telemetry-obstacles">
+          <span class="hud-label">HAZARDS</span>
+          <span class="hud-value hud-hazard-count" id="hudObstacles">2 ACTIVE</span>
+        </div>
+        <div class="telemetry-best">
+          <span class="hud-label">BEST</span>
+          <span class="hud-value mono hud-best-val" id="hudBestTime">--:--.-</span>
+        </div>
       </div>
     </div>
 
