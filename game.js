@@ -1723,15 +1723,21 @@
 
       if (input.steer !== 0 && car.speed > 100 && state.academy && !state.academy.steered) {
         state.academy.steered = true;
+        state.score += 100;
+        particles.spawnPopup(car.x, car.y - 34, "STEER +100", "#39ff9f");
       }
       if (car.boosting && state.academy && !state.academy.boosted) {
         state.academy.boosted = true;
+        state.score += 100;
+        particles.spawnPopup(car.x, car.y - 34, "BOOST +100", "#39ff9f");
       }
 
       if (isQualifyingDrift) {
         car.drifting = true;
         if (state.academy && !state.academy.drifted) {
           state.academy.drifted = true;
+          state.score += 100;
+          particles.spawnPopup(car.x, car.y - 34, "DRIFT +100", "#39ff9f");
         }
         car.driftHeat = Math.min(1, car.driftHeat + dt * 0.95);
         state.driftGraceTimer = CONFIG.DRIFT.comboGraceTime;
@@ -1948,10 +1954,19 @@
       const oldFrac = car.trackFraction;
       car.trackFraction = newFrac;
 
-      // Mark 3 mid-track checkpoints so laps cannot be cheated
-      if (newFrac > 0.2 && newFrac < 0.35) state.checkpointMask |= 1;
-      if (newFrac > 0.45 && newFrac < 0.6) state.checkpointMask |= 2;
-      if (newFrac > 0.72 && newFrac < 0.88) state.checkpointMask |= 4;
+      // Mark 3 mid-track checkpoints so laps cannot be cheated (+50 objective bonus each)
+      if (newFrac > 0.2 && newFrac < 0.35 && !(state.checkpointMask & 1)) {
+        state.checkpointMask |= 1;
+        state.score += 50;
+      }
+      if (newFrac > 0.45 && newFrac < 0.6 && !(state.checkpointMask & 2)) {
+        state.checkpointMask |= 2;
+        state.score += 50;
+      }
+      if (newFrac > 0.72 && newFrac < 0.88 && !(state.checkpointMask & 4)) {
+        state.checkpointMask |= 4;
+        state.score += 50;
+      }
 
       // Detect forward crossing of start/finish line (0.9 -> 0.1 wrap)
       if (oldFrac > 0.8 && newFrac < 0.2 && state.checkpointMask === 7) {
@@ -3943,6 +3958,8 @@
 
     _handleLevelComplete() {
       const id = this.state.selectedLevel;
+      // Circuit completion bonus scaled by circuit difficulty tier
+      this.state.score += 1000 * (id + 1);
       const prevBest = this.saveData.bestTimes[id];
       this.state.newRecord = !prevBest || this.state.raceTime < prevBest;
       if (this.state.newRecord) {
@@ -3967,6 +3984,7 @@
       this.input.reset();
       this.audio.setMusicPlaying(false);
       this.audio.playVictory();
+      this.ui.updateHud(this.state);
       this.ui.syncMode(this.state);
     }
 
@@ -3975,6 +3993,7 @@
       this.input.reset();
       this.audio.setMusicPlaying(false);
       this.audio.playGameOver();
+      this.ui.updateHud(this.state);
       this.ui.syncMode(this.state);
     }
 
