@@ -474,18 +474,21 @@
     key: "neon_drift_save_v1",
 
     load() {
+      const defaults = { bestTimes: {}, bestScores: {}, unlockedLevel: 0, completedLevels: [], musicOn: true, sfxOn: true };
       try {
         const raw = window.localStorage.getItem(this.key);
-        if (!raw) return { bestTimes: {}, bestScores: {}, musicOn: true, sfxOn: true };
+        if (!raw) return defaults;
         const data = JSON.parse(raw);
         return {
           bestTimes: data.bestTimes || {},
           bestScores: data.bestScores || {},
+          unlockedLevel: typeof data.unlockedLevel === "number" ? data.unlockedLevel : 0,
+          completedLevels: Array.isArray(data.completedLevels) ? data.completedLevels : [],
           musicOn: data.musicOn !== false,
           sfxOn: data.sfxOn !== false,
         };
       } catch {
-        return { bestTimes: {}, bestScores: {}, musicOn: true, sfxOn: true };
+        return defaults;
       }
     },
 
@@ -3365,31 +3368,52 @@
 
     renderLevelGrid(state, onSelect, onLaunch) {
       this.el.levelGrid.innerHTML = "";
+      const unlockedMax = state.save.unlockedLevel || 0;
+      const completed = new Set(state.save.completedLevels || []);
+
       LEVEL_DEFS.forEach((lvl) => {
-        const isSelected = lvl.id === state.selectedLevel;
+        const isLocked = lvl.id > unlockedMax;
+        const isCompleted = completed.has(lvl.id);
+        const isSelected = lvl.id === state.selectedLevel && !isLocked;
         const card = document.createElement("button");
         card.type = "button";
         card.setAttribute("role", "listitem");
-        card.className = "level-card" + (isSelected ? " selected" : "");
+        card.setAttribute("aria-disabled", String(isLocked));
+        card.className =
+          "level-card" +
+          (isSelected ? " selected" : "") +
+          (isCompleted ? " completed" : "") +
+          (isLocked ? " locked" : "");
         card.style.setProperty("--card-accent", lvl.palette.primary);
+
+        const diffLevel = lvl.id + 1;
+        const diffBars = Array.from({ length: 5 }, (_, idx) =>
+          `<span class="diff-bar${idx < diffLevel ? " on" : ""}"></span>`
+        ).join("");
 
         const best = state.save.bestTimes[lvl.id];
         const hazardText = lvl.obstacles.map((o) => o.label).join(" · ");
+        const statusText = isLocked ? "LOCKED" : isCompleted ? "✓ DONE" : isSelected ? "READY" : "SELECT";
+
         card.innerHTML = `
           <div class="level-card-top">
             <span class="level-num">CIRCUIT ${lvl.code}</span>
-            <span class="level-diff-pill">${lvl.difficulty}</span>
+            <span class="level-diff-pill">${isLocked ? "LOCKED" : lvl.difficulty}</span>
           </div>
-          <canvas class="level-preview-canvas" width="220" height="84" aria-hidden="true"></canvas>
+          <div class="level-preview-wrap">
+            <canvas class="level-preview-canvas" width="220" height="84" aria-hidden="true"></canvas>
+            ${isLocked ? '<span class="lock-overlay" aria-hidden="true">LOCKED</span>' : ""}
+          </div>
           <span class="level-name">${lvl.name}</span>
+          <div class="diff-meter" role="img" aria-label="Difficulty ${diffLevel} of 5">${diffBars}</div>
           <div class="level-meta-row">
-            <span>${lvl.laps} LAPS</span>
+            <span>${lvl.laps} ${lvl.laps === 1 ? "LAP" : "LAPS"}</span>
             <span>${lvl.bpm} BPM</span>
           </div>
           <span class="level-hazards">2 HAZARDS: ${hazardText}</span>
           <div class="level-best">
-            <span>${best ? "BEST " + MathUtil.formatTime(best) : "NO RECORD"}</span>
-            <span class="level-action-tag">${isSelected ? "PLAY READY" : "SELECT"}</span>
+            <span>${best ? "BEST " + MathUtil.formatTime(best) : isLocked ? "CLEAR PREV" : "NO RECORD"}</span>
+            <span class="level-action-tag">${statusText}</span>
           </div>
         `;
 
@@ -3397,6 +3421,12 @@
         if (mini) this._drawMiniTrack(mini, lvl);
 
         card.addEventListener("click", () => {
+          if (isLocked) {
+            card.classList.remove("shake-locked");
+            void card.offsetWidth;
+            card.classList.add("shake-locked");
+            return;
+          }
           if (lvl.id === state.selectedLevel && onLaunch) {
             onLaunch();
           } else {
@@ -3805,6 +3835,7 @@
     }
 
     selectLevel(levelId) {
+      if (levelId > (this.saveData.unlockedLevel || 0)) return;
       this.audio.unlock();
       this.state.selectedLevel = levelId;
       this._loadLevel(levelId, true);
@@ -3814,6 +3845,9 @@
     /** Smoothly fades/zooms out the homepage into the active race countdown. */
     launchFromHome() {
       if (this._isTransitioning || this.state.mode !== "menu") return;
+      if (this.state.selectedLevel > (this.saveData.unlockedLevel || 0)) {
+        this.state.selectedLevel = this.saveData.unlockedLevel || 0;
+      }
       this._isTransitioning = true;
       const overlay = this.ui.el.menuOverlay;
       overlay.classList.add("is-leaving");
@@ -3916,6 +3950,16 @@
       }
       if (!this.saveData.bestScores[id] || this.state.score > this.saveData.bestScores[id]) {
         this.saveData.bestScores[id] = Math.round(this.state.score);
+      }
+      if (!Array.isArray(this.saveData.completedLevels)) {
+        this.saveData.completedLevels = [];
+      }
+      if (!this.saveData.completedLevels.includes(id)) {
+        this.saveData.completedLevels.push(id);
+      }
+      const nextUnlock = Math.min(LEVEL_DEFS.length - 1, id + 1);
+      if (nextUnlock > (this.saveData.unlockedLevel || 0)) {
+        this.saveData.unlockedLevel = nextUnlock;
       }
       Storage.save(this.saveData);
 
