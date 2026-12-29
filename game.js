@@ -217,10 +217,12 @@
     {
       id: 1,
       code: "02",
-      name: "PLASMA CANYON",
+      name: "PULSE CIRCUIT",
       difficulty: "STREET",
       laps: 2,
-      trackHalfWidth: 124,
+      trackHalfWidth: 120,
+      speedMult: 1.06,
+      timeLimit: 75,
       bpm: 121,
       palette: {
         primary: "#39ff9f",
@@ -249,26 +251,28 @@
         { t: 0.06, offset: 0 },
         { t: 0.66, offset: 0 },
       ],
-      // EXACTLY 2 obstacles (static chicane barrier + slow oscillating gate)
+      // EXACTLY 2 obstacles: controlled Moving Barrier + predictable Laser Gate
       obstacles: [
         {
-          type: "barrier",
-          label: "Energy Barrier",
-          t: 0.25,
-          offset: 48,
-          halfLength: 48,
-          thickness: 14,
-          angleOffset: Math.PI * 0.5,
-        },
-        {
           type: "sweeper",
-          label: "Slow Sweeper",
-          t: 0.71,
-          amplitude: 68,
-          speed: 1.25,
+          label: "Moving Barrier",
+          t: 0.25,
+          amplitude: 62,
+          speed: 1.45,
           phase: 0,
           halfLength: 42,
-          thickness: 12,
+          thickness: 13,
+        },
+        {
+          type: "rotator",
+          label: "Laser Gate",
+          t: 0.71,
+          offset: 0,
+          armLength: 62,
+          thickness: 11,
+          angularSpeed: 1.35,
+          phase: 0,
+          doubleEnded: false,
         },
       ],
     },
@@ -1567,6 +1571,11 @@
       const C = CONFIG.CAR;
 
       state.raceTime += dt;
+      if (track.def.timeLimit && state.raceTime >= track.def.timeLimit) {
+        callbacks.showToast("TIME EXPIRED", "danger");
+        callbacks.onGameOver();
+        return;
+      }
       this.updateObstacles(track, state.worldTime);
 
       if (car.invulnTimer > 0) car.invulnTimer = Math.max(0, car.invulnTimer - dt);
@@ -3479,7 +3488,14 @@
       this.el.hudLevelName.style.color = lvl.palette.primary;
       this.el.hudLap.textContent = String(state.lap);
       this.el.hudLapTotal.textContent = String(lvl.laps);
-      this.el.hudTime.textContent = MathUtil.formatTime(state.raceTime);
+      if (lvl.timeLimit) {
+        const remaining = Math.max(0, lvl.timeLimit - state.raceTime);
+        this.el.hudTime.textContent = MathUtil.formatTime(remaining);
+        this.el.hudTime.style.color = remaining <= 15 ? "#ff3b5c" : "";
+      } else {
+        this.el.hudTime.textContent = MathUtil.formatTime(state.raceTime);
+        this.el.hudTime.style.color = "";
+      }
       this.el.hudScore.textContent = Math.round(state.score).toLocaleString();
       this.el.hudObstacles.textContent = `${state.track.obstacles.length} ACTIVE`;
 
