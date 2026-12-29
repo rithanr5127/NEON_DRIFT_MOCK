@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070812">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="description" content="NEON DRIFT — Modular HTML5 Canvas 2D arcade drift racer featuring 5 uniquely named circuits, precision drift physics, boost collection, and procedural synthwave audio.">
+  <title>NEON DRIFT</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Full-viewport HTML5 Canvas rendering surface -->
+    <canvas id="gameCanvas" aria-label="NEON DRIFT game canvas"></canvas>
+
+    <!-- Subtle scanline/vignette polish layer (pointer-events: none) -->
+    <div class="crt-overlay" aria-hidden="true"></div>
+
+    <!-- Top Gameplay HUD (active during countdown/playing/paused) -->
+    <header id="hud" class="hud hidden" aria-live="off">
+      <div class="hud-group hud-left">
+        <div class="hud-card hud-level-card">
+          <span class="hud-label" id="hudLevelIndex">LVL 01 / 05</span>
+          <span class="hud-value hud-level-name" id="hudLevelName">CYBER OVERPASS</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">LAP</span>
+          <span class="hud-value"><span id="hudLap">1</span><span class="hud-dim"> / <span id="hudLapTotal">3</span></span></span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">TIME</span>
+          <span class="hud-value mono" id="hudTime">00:00.0</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div id="driftBadge" class="drift-badge hidden">
+          <span class="drift-tag">DRIFT</span>
+          <span class="drift-pts" id="driftPoints">+0</span>
+          <span class="drift-mult" id="driftMultiplier">x1.0</span>
+        </div>
+        <div id="toastBanner" class="toast-banner hidden"></div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-card">
+          <span class="hud-label">SCORE</span>
+          <span class="hud-value mono" id="hudScore">0</span>
+        </div>
+        <div class="hud-card hud-shield-card">
+          <span class="hud-label">SHIELD</span>
+          <div class="shield-pips" id="hudShield" role="img" aria-label="Shield integrity"></div>
+        </div>
+        <div class="hud-actions">
+          <button type="button" id="btnMute" class="icon-btn" title="Toggle Audio (M)" aria-label="Toggle Audio" aria-pressed="false">
+            <span id="muteIcon">SFX</span>
+          </button>
+          <button type="button" id="btnPause" class="icon-btn" title="Pause (P / Esc)" aria-label="Pause Game">
+            <span>II</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Bottom Telemetry Bar (speed + boost gauge) -->
+    <div id="telemetryBar" class="telemetry-bar hidden">
+      <div class="telemetry-speed">
+        <span class="speed-num mono" id="hudSpeed">0</span>
+        <span class="speed-unit">KM/H</span>
+      </div>
+      <div class="telemetry-boost">
+        <div class="boost-header">
+          <span class="hud-label">NITRO BOOST</span>
+          <span class="hud-label mono" id="hudBoostPct">50%</span>
+        </div>
+        <div class="boost-track">
+          <div id="hudBoostFill" class="boost-fill" style="width: 50%"></div>
+        </div>
+      </div>
+      <div class="telemetry-obstacles">
+        <span class="hud-label">HAZARDS</span>
+        <span class="hud-value hud-hazard-count" id="hudObstacles">2 ACTIVE</span>
+      </div>
+    </div>
+
+    <!-- Countdown Overlay -->
+    <div id="countdownOverlay" class="countdown-overlay hidden" aria-live="assertive">
+      <span id="countdownText" class="countdown-text">3</span>
+    </div>
+
+    <!-- Main Menu Overlay -->
+    <main id="menuOverlay" class="overlay menu-overlay">
+      <div class="panel menu-panel">
+        <div class="brand-block">
+          <p class="eyebrow">MODULAR 2D ARCADE DRIFT RACER</p>
+          <h1 class="game-title">NEON<span>DRIFT</span></h1>
+          <p class="subtitle">Master counter-steer slip angles, chain nitro boosts, and evade dual circuit hazards across five escalating neon tracks.</p>
+        </div>
+
+        <section class="level-select" aria-label="Select Circuit">
+          <div class="section-head">
+            <span class="hud-label">SELECT CIRCUIT</span>
+            <span class="hud-label hud-accent">5 TRACKS · 2 HAZARDS EACH</span>
+          </div>
+          <div id="levelGrid" class="level-grid"></div>
+        </section>
+
+        <div class="menu-actions">
+          <button type="button" id="btnStart" class="btn btn-primary">LAUNCH RACE</button>
+          <button type="button" id="btnToggleMusic" class="btn btn-ghost">MUSIC: ON</button>
+          <button type="button" id="btnToggleSfx" class="btn btn-ghost">SFX: ON</button>
+        </div>
+
+        <div class="controls-strip">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>ARROWS</kbd> Drive</span>
+          <span><kbd>SPACE</kbd> Drift</span>
+          <span><kbd>SHIFT</kbd> Boost</span>
+          <span><kbd>P</kbd> Pause</span>
+          <span><kbd>R</kbd> Restart</span>
+          <span><kbd>M</kbd> Mute</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Pause Overlay -->
+    <section id="pauseOverlay" class="overlay hidden" aria-label="Paused">
+      <div class="panel compact-panel">
+        <p class="eyebrow">RACE SUSPENDED</p>
+        <h2 class="panel-title">PAUSED</h2>
+        <p class="panel-meta" id="pauseLevelInfo">CYBER OVERPASS · LAP 1/3</p>
+        <div class="audio-toggles">
+          <button type="button" id="btnPauseMusic" class="btn btn-ghost btn-sm">MUSIC: ON</button>
+          <button type="button" id="btnPauseSfx" class="btn btn-ghost btn-sm">SFX: ON</button>
+        </div>
+        <div class="stack-actions">
+          <button type="button" id="btnResume" class="btn btn-primary">RESUME</button>
+          <button type="button" id="btnRestartPause" class="btn btn-secondary">RESTART LEVEL</button>
+          <button type="button" id="btnMenuPause" class="btn btn-ghost">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Complete Overlay -->
+    <section id="completeOverlay" class="overlay hidden" aria-label="Level Complete">
+      <div class="panel compact-panel">
+        <p class="eyebrow" id="completeEyebrow">CIRCUIT CLEARED</p>
+        <h2 class="panel-title" id="completeTitle">CYBER OVERPASS</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="hud-label">TIME</span>
+            <span class="stat-value mono" id="statTime">00:00.0</span>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">BEST TIME</span>
+            <span class="stat-value mono" id="statBestTime">--:--.-</span>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">SCORE</span>
+            <span class="stat-value mono" id="statScore">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">MAX DRIFT</span>
+            <span class="stat-value mono" id="statMaxDrift">0</span>
+          </div>
+        </div>
+        <p class="record-badge hidden" id="recordBadge">NEW TRACK RECORD</p>
+        <div class="stack-actions">
+          <button type="button" id="btnNextLevel" class="btn btn-primary">NEXT CIRCUIT</button>
+          <button type="button" id="btnReplayComplete" class="btn btn-secondary">REPLAY LEVEL</button>
+          <button type="button" id="btnMenuComplete" class="btn btn-ghost">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameOverOverlay" class="overlay hidden" aria-label="Hull Breached">
+      <div class="panel compact-panel danger-panel">
+        <p class="eyebrow">CHASSIS INTEGRITY DEPLETED</p>
+        <h2 class="panel-title">WRECKED</h2>
+        <p class="panel-meta" id="gameOverMeta">Eliminated on CYBER OVERPASS</p>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="hud-label">SCORE</span>
+            <span class="stat-value mono" id="overScore">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">LAPS</span>
+            <span class="stat-value mono" id="overLap">0 / 3</span>
+          </div>
+        </div>
+        <div class="stack-actions">
+          <button type="button" id="btnRetry" class="btn btn-primary">RETRY CIRCUIT</button>
+          <button type="button" id="btnMenuOver" class="btn btn-ghost">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Responsive Touch Controls (shown on touch/coarse-pointer devices during play) -->
+    <div id="touchControls" class="touch-controls hidden" aria-label="Touch controls">
+      <div class="touch-cluster touch-left">
+        <button type="button" class="touch-btn" data-control="left" aria-label="Steer left">&#9664;</button>
+        <button type="button" class="touch-btn" data-control="right" aria-label="Steer right">&#9654;</button>
+      </div>
+      <div class="touch-cluster touch-right">
+        <button type="button" class="touch-btn touch-brake" data-control="brake" aria-label="Brake or Reverse">BRK</button>
+        <button type="button" class="touch-btn touch-drift" data-control="drift" aria-label="Drift">DRFT</button>
+        <button type="button" class="touch-btn touch-boost" data-control="boost" aria-label="Boost">N2O</button>
+        <button type="button" class="touch-btn touch-gas" data-control="throttle" aria-label="Accelerate">GAS</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js" defer></script>
+</body>
+</html>
