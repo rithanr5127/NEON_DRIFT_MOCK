@@ -1319,6 +1319,27 @@
       }
     }
 
+    spawnDirectionalBurst(x, y, nx, ny, count, speedMin, speedMax, color, lifeMin, lifeMax, sizeMin, sizeMax) {
+      const baseAngle = Math.atan2(ny, nx);
+      for (let i = 0; i < count; i++) {
+        if (this.particles.length >= CONFIG.PARTICLES.maxParticles) {
+          this.particles.shift();
+        }
+        const a = baseAngle + (Math.random() - 0.5) * 1.45;
+        const spd = MathUtil.lerp(speedMin, speedMax, Math.random());
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          life: MathUtil.lerp(lifeMin, lifeMax, Math.random()),
+          maxLife: lifeMax,
+          size: MathUtil.lerp(sizeMin, sizeMax, Math.random()),
+          color,
+        });
+      }
+    }
+
     spawnExhaust(x, y, angle, color, size, speed) {
       if (this.particles.length >= CONFIG.PARTICLES.maxParticles) {
         this.particles.shift();
@@ -1461,6 +1482,7 @@
       maxDriftBank: 0,
 
       newRecord: false,
+      impactVignette: 0,
       toastText: "",
       toastType: "info",
       toastTimer: 0,
@@ -1647,20 +1669,35 @@
       car.vx = nfx * vFwd + nrx * vLat;
       car.vy = nfy * vFwd + nry * vLat;
 
-      car.x += car.vx * dt;
-      car.y += car.vy * dt;
+      // High-speed anti-tunneling sub-stepping prevents skipping thin hazards at nitro speeds
+      const preSpeed = Math.hypot(car.vx, car.vy);
+      const subSteps = preSpeed > 420 ? 2 : 1;
+      const subDt = dt / subSteps;
+      let latestProj = null;
 
-      // Update derived telemetry
-      car.forwardSpeed = vFwd;
-      car.lateralSpeed = vLat;
+      for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+        car.x += car.vx * subDt;
+        car.y += car.vy * subDt;
+
+        // 1. Resolve exact collisions against the level's 2 solid obstacles first
+        const wrecked = this._checkObstacleCollisions(state, particles, audio, callbacks);
+        if (wrecked) return;
+
+        // 2. Enforce track boundary containment AFTER obstacle push-out so car can never escape
+        latestProj = this._enforceTrackBoundaries(state, particles, audio, callbacks);
+      }
+
+      // Update derived telemetry from post-collision velocity
+      car.forwardSpeed = car.vx * nfx + car.vy * nfy;
+      car.lateralSpeed = car.vx * nrx + car.vy * nry;
       car.speed = Math.hypot(car.vx, car.vy);
-      car.slipAngle = Math.abs(Math.atan2(vLat, Math.max(Math.abs(vFwd), 40)));
+      car.slipAngle = Math.abs(Math.atan2(car.lateralSpeed, Math.max(Math.abs(car.forwardSpeed), 40)));
 
       // Drift scoring & feedback
       const isQualifyingDrift =
         car.slipAngle >= CONFIG.DRIFT.minAngleRad &&
         car.speed >= CONFIG.DRIFT.minSpeed &&
-        vFwd > 40;
+        car.forwardSpeed > 40;
 
       if (isQualifyingDrift) {
         car.drifting = true;
@@ -1695,46 +1732,92 @@
       // Tire skid marks & sparks
       this._emitCarEffects(car, particles, track.def.palette);
 
-      // Track boundary containment & progress projection
-      const proj = track.projectPoint(car.x, car.y);
-      const maxOffset = track.halfWidth - C.collisionRadius - 3;
-      if (Math.abs(proj.signedOffset) > maxOffset) {
-        const sign = proj.signedOffset > 0 ? 1 : -1;
-        const pen = Math.abs(proj.signedOffset) - maxOffset;
-        car.x -= proj.nx * sign * pen;
-        car.y -= proj.ny * sign * pen;
-
-        const vn = car.vx * (proj.nx * sign) + car.vy * (proj.ny * sign);
-        if (vn > 0) {
-          car.vx -= proj.nx * sign * vn * 1.42;
-          car.vy -= proj.ny * sign * vn * 1.42;
-          car.vx *= 0.88;
-          car.vy *= 0.88;
-
-          if (vn > 110 && car.wallScrapeCooldown <= 0) {
-            car.wallScrapeCooldown = 0.22;
-            particles.spawnBurst(
-              car.x + proj.nx * sign * C.collisionRadius,
-              car.y + proj.ny * sign * C.collisionRadius,
-              10, 80, 260, "#00f0ff", 0.14, 0.32, 1.8, 3.5
-            );
-            audio.playWallScrape();
-            state.camera.shake = Math.max(state.camera.shake, Math.min(0.42, vn / 550));
-          }
-        }
-      }
-
       // Checkpoints & Lap completion
-      this._updateLapProgress(state, proj.fraction, particles, audio, callbacks);
+      if (latestProj) {
+        this._updateLapProgress(state, latestProj.fraction, particles, audio, callbacks);
+      }
 
       // Boost pickups
       this._checkPickups(state, particles, audio, callbacks, dt);
 
       // Speed pads
       this._checkSpeedPads(state, particles, audio, dt);
+    },
 
-      // Exact collisions against the level's 2 active obstacles
-      this._checkObstacleCollisions(state, particles, audio, callbacks);
+    /** Strictly clamps vehicle inside track energy rails with speed penalties & recovery. */
+    _enforceTrackBoundaries(state, particles, audio, callbacks) {
+      const car = state.car;
+      const track = state.track;
+      const C = CONFIG.CAR;
+      const proj = track.projectPoint(car.x, car.y);
+      const maxOffset = track.halfWidth - C.collisionRadius - 3;
+
+      // Belt-and-suspenders auto-recovery if car ever ends up far outside spline corridor
+      if (proj.dist > track.halfWidth * 1.45) {
+        car.x = proj.cx;
+        car.y = proj.cy;
+        car.angle = proj.tangentAngle;
+        car.vx = Math.cos(proj.tangentAngle) * 140;
+        car.vy = Math.sin(proj.tangentAngle) * 140;
+        car.angularVel = 0;
+        particles.spawnPopup(car.x, car.y - 28, "RECOVERED", "#00f0ff");
+        callbacks.showToast("TRACK RECOVERY", "info");
+        return proj;
+      }
+
+      if (Math.abs(proj.signedOffset) > maxOffset) {
+        const sign = proj.signedOffset > 0 ? 1 : -1;
+        const pen = Math.abs(proj.signedOffset) - maxOffset;
+        // Normal pointing inward back onto the road
+        const inNx = -proj.nx * sign;
+        const inNy = -proj.ny * sign;
+
+        car.x += inNx * pen;
+        car.y += inNy * pen;
+
+        const outwardSpeed = -(car.vx * inNx + car.vy * inNy);
+        if (outwardSpeed > 0) {
+          // Glancing rub slides smoothly; hard slam triggers bounce + speed penalty
+          const isHardSlam = outwardSpeed > 180;
+          const restitution = isHardSlam ? 1.48 : 1.18;
+          car.vx += inNx * outwardSpeed * restitution;
+          car.vy += inNy * outwardSpeed * restitution;
+
+          const scrub = isHardSlam ? 0.78 : 0.94;
+          car.vx *= scrub;
+          car.vy *= scrub;
+
+          // Cancel active unbanked combo only on heavy barrier slam
+          if (outwardSpeed > 260 && state.activeDriftPoints > 0) {
+            state.activeDriftPoints = 0;
+            state.activeDriftBoostEarned = 0;
+            state.driftTime = 0;
+            state.driftMult = 1;
+            particles.spawnPopup(car.x, car.y - 28, "COMBO LOST", "#ff3b5c");
+          }
+
+          if (outwardSpeed > 95 && car.wallScrapeCooldown <= 0) {
+            car.wallScrapeCooldown = isHardSlam ? 0.18 : 0.24;
+            const sparkX = car.x - inNx * C.collisionRadius;
+            const sparkY = car.y - inNy * C.collisionRadius;
+            if (typeof particles.spawnDirectionalBurst === "function") {
+              particles.spawnDirectionalBurst(
+                sparkX, sparkY, inNx, inNy,
+                isHardSlam ? 14 : 7, 90, isHardSlam ? 310 : 210,
+                isHardSlam ? "#ffb800" : "#00f0ff", 0.14, 0.34, 1.8, 3.6
+              );
+            } else {
+              particles.spawnBurst(sparkX, sparkY, 10, 80, 260, "#00f0ff", 0.14, 0.32, 1.8, 3.5);
+            }
+            audio.playWallScrape();
+            state.camera.shake = Math.max(state.camera.shake, Math.min(0.5, outwardSpeed / 480));
+            if (isHardSlam) {
+              state.impactVignette = Math.max(state.impactVignette || 0, 0.38);
+            }
+          }
+        }
+      }
+      return proj;
     },
 
     _bankDrift(state, particles, audio, callbacks) {
@@ -1905,9 +1988,10 @@
       const fx = Math.cos(car.angle);
       const fy = Math.sin(car.angle);
 
-      // Dual-circle capsule represents the car cleanly for exact rotational collision
+      // 3-circle solid chassis capsule (front, center, rear) prevents mid-body clipping
       const carCircles = [
         { x: car.x + fx * C.bumperOffset, y: car.y + fy * C.bumperOffset, r: C.collisionRadius },
+        { x: car.x, y: car.y, r: C.collisionRadius },
         { x: car.x - fx * C.bumperOffset, y: car.y - fy * C.bumperOffset, r: C.collisionRadius },
       ];
 
@@ -1961,19 +2045,21 @@
         }
 
         if (collided) {
-          // Physical push-out & bounce always apply so car never clips inside hazard
-          car.x += sepNx * (pen + 2);
-          car.y += sepNy * (pen + 2);
+          // Physical push-out & bounce always apply so car never passes through solid obstacles
+          car.x += sepNx * (pen + 2.5);
+          car.y += sepNy * (pen + 2.5);
           const vn = car.vx * sepNx + car.vy * sepNy;
           if (vn < 0) {
-            car.vx -= sepNx * vn * 1.65;
-            car.vy -= sepNy * vn * 1.65;
+            car.vx -= sepNx * vn * 1.68;
+            car.vy -= sepNy * vn * 1.68;
           } else {
-            car.vx += sepNx * 165;
-            car.vy += sepNy * 165;
+            car.vx += sepNx * 185;
+            car.vy += sepNy * 185;
           }
-          car.vx *= 0.72;
-          car.vy *= 0.72;
+          // Speed penalty + mild heading recovery nudge so car stays controllable
+          car.vx *= 0.68;
+          car.vy *= 0.68;
+          car.angularVel *= 0.35;
           obs.hitFlash = 1;
 
           // Apply damage only when not invulnerable
@@ -1984,21 +2070,28 @@
             state.activeDriftBoostEarned = 0;
             state.driftTime = 0;
             state.driftMult = 1;
-            state.camera.shake = 0.85;
+            state.camera.shake = 0.88;
+            state.impactVignette = 0.78;
             audio.playHit();
             particles.spawnRing(hitX, hitY, 10, 82, "#ff3b5c");
-            particles.spawnBurst(hitX, hitY, 26, 90, 340, "#ff3b5c", 0.22, 0.55, 2.5, 5.2);
-            particles.spawnBurst(hitX, hitY, 12, 60, 260, "#ffb800", 0.16, 0.36, 2, 3.8);
+            if (typeof particles.spawnDirectionalBurst === "function") {
+              particles.spawnDirectionalBurst(hitX, hitY, sepNx, sepNy, 24, 95, 340, "#ff3b5c", 0.22, 0.52, 2.5, 5.2);
+              particles.spawnDirectionalBurst(hitX, hitY, sepNx, sepNy, 12, 65, 260, "#ffb800", 0.16, 0.36, 2, 3.8);
+            } else {
+              particles.spawnBurst(hitX, hitY, 26, 90, 340, "#ff3b5c", 0.22, 0.55, 2.5, 5.2);
+            }
+            particles.spawnPopup(car.x, car.y - 34, "-1 SHIELD", "#ff3b5c");
 
             if (car.shield <= 0) {
               callbacks.onGameOver();
-              return;
+              return true;
             } else {
               callbacks.showToast("SHIELD HIT!", "danger");
             }
           }
         }
       }
+      return false;
     },
   };
 
@@ -2153,6 +2246,18 @@
       // 11. Boost speed-lines around viewport edges
       if (state.car && state.car.boosting && state.mode === "playing") {
         this._drawSpeedLines(state.worldTime, pal.accent);
+      }
+
+      // 11b. Subtle crimson edge flash on heavy wall or hazard collision
+      if (state.impactVignette > 0.01) {
+        const vig = ctx.createRadialGradient(
+          this.width * 0.5, this.height * 0.5, Math.min(this.width, this.height) * 0.28,
+          this.width * 0.5, this.height * 0.5, Math.hypot(this.width, this.height) * 0.55
+        );
+        vig.addColorStop(0, "rgba(255, 59, 92, 0)");
+        vig.addColorStop(1, `rgba(255, 42, 95, ${state.impactVignette * 0.55})`);
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, this.width, this.height);
       }
 
       // 12. Crisp corner minimap during play
@@ -3672,6 +3777,7 @@
       this.state.driftMult = 1.0;
       this.state.maxDriftBank = 0;
       this.state.newRecord = false;
+      this.state.impactVignette = 0;
       this.state.toastTimer = 0;
       this.state.camera.x = this.state.car.x;
       this.state.camera.y = this.state.car.y;
@@ -3769,6 +3875,10 @@
 
       if (st.camera.shake > 0) {
         st.camera.shake = Math.max(0, st.camera.shake - CONFIG.CAMERA.shakeDecay * dt);
+      }
+
+      if (st.impactVignette > 0) {
+        st.impactVignette = Math.max(0, st.impactVignette - dt * 2.2);
       }
 
       if (st.mode === "menu") {
