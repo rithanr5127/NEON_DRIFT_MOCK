@@ -2517,8 +2517,15 @@
         countdownText: document.getElementById("countdownText"),
 
         menuOverlay: document.getElementById("menuOverlay"),
+        homeScroll: document.getElementById("homeScroll"),
+        heroSelectedName: document.getElementById("heroSelectedName"),
+        heroSelectedDiff: document.getElementById("heroSelectedDiff"),
+        heroSelectedLaps: document.getElementById("heroSelectedLaps"),
+        heroSelectedBpm: document.getElementById("heroSelectedBpm"),
         levelGrid: document.getElementById("levelGrid"),
         btnStart: document.getElementById("btnStart"),
+        btnNavPlay: document.getElementById("btnNavPlay"),
+        btnFooterPlay: document.getElementById("btnFooterPlay"),
         btnToggleMusic: document.getElementById("btnToggleMusic"),
         btnToggleSfx: document.getElementById("btnToggleSfx"),
 
@@ -2568,26 +2575,107 @@
       }
     }
 
-    renderLevelGrid(state, onSelect) {
+    _drawMiniTrack(canvas, def) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      const built = TrackBuilder.build(def);
+      const b = built.bounds;
+      const worldW = b.maxX - b.minX;
+      const worldH = b.maxY - b.minY;
+      const scale = Math.min((w - 20) / worldW, (h - 14) / worldH);
+      const offX = w * 0.5 - (b.minX + worldW * 0.5) * scale;
+      const offY = h * 0.5 - (b.minY + worldH * 0.5) * scale;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Soft neon track ribbon glow
+      ctx.beginPath();
+      built.points.forEach((p, idx) => {
+        const mx = offX + p.x * scale;
+        const my = offY + p.y * scale;
+        if (idx === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = MathUtil.hexToRgba(def.palette.primary, 0.25);
+      ctx.lineWidth = 7;
+      ctx.stroke();
+
+      ctx.strokeStyle = def.palette.primary;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Start marker
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(offX + built.start.x * scale, offY + built.start.y * scale, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Exact 2 obstacle markers
+      ctx.fillStyle = "#ff2a5f";
+      built.obstacles.forEach((obs) => {
+        ctx.beginPath();
+        ctx.arc(offX + obs.x * scale, offY + obs.y * scale, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    syncHeroSelected(levelId) {
+      const lvl = LEVEL_DEFS[levelId] || LEVEL_DEFS[0];
+      if (this.el.heroSelectedName) {
+        this.el.heroSelectedName.textContent = `${lvl.code} · ${lvl.name}`;
+        this.el.heroSelectedName.style.color = lvl.palette.primary;
+      }
+      if (this.el.heroSelectedDiff) this.el.heroSelectedDiff.textContent = lvl.difficulty;
+      if (this.el.heroSelectedLaps) this.el.heroSelectedLaps.textContent = `${lvl.laps} LAPS`;
+      if (this.el.heroSelectedBpm) this.el.heroSelectedBpm.textContent = `${lvl.bpm} BPM`;
+    }
+
+    renderLevelGrid(state, onSelect, onLaunch) {
       this.el.levelGrid.innerHTML = "";
       LEVEL_DEFS.forEach((lvl) => {
+        const isSelected = lvl.id === state.selectedLevel;
         const card = document.createElement("button");
         card.type = "button";
-        card.className = "level-card" + (lvl.id === state.selectedLevel ? " selected" : "");
+        card.setAttribute("role", "listitem");
+        card.className = "level-card" + (isSelected ? " selected" : "");
         card.style.setProperty("--card-accent", lvl.palette.primary);
 
         const best = state.save.bestTimes[lvl.id];
         const hazardText = lvl.obstacles.map((o) => o.label).join(" · ");
         card.innerHTML = `
-          <span class="level-num">LEVEL ${lvl.code}</span>
+          <div class="level-card-top">
+            <span class="level-num">CIRCUIT ${lvl.code}</span>
+            <span class="level-diff-pill">${lvl.difficulty}</span>
+          </div>
+          <canvas class="level-preview-canvas" width="220" height="84" aria-hidden="true"></canvas>
           <span class="level-name">${lvl.name}</span>
-          <span class="level-diff">${lvl.difficulty} · ${lvl.laps} LAPS</span>
-          <span class="level-hazards">${hazardText}</span>
-          <span class="level-best">${best ? "BEST " + MathUtil.formatTime(best) : "NO RECORD"}</span>
+          <div class="level-meta-row">
+            <span>${lvl.laps} LAPS</span>
+            <span>${lvl.bpm} BPM</span>
+          </div>
+          <span class="level-hazards">2 HAZARDS: ${hazardText}</span>
+          <div class="level-best">
+            <span>${best ? "BEST " + MathUtil.formatTime(best) : "NO RECORD"}</span>
+            <span class="level-action-tag">${isSelected ? "PLAY READY" : "SELECT"}</span>
+          </div>
         `;
-        card.addEventListener("click", () => onSelect(lvl.id));
+
+        const mini = card.querySelector(".level-preview-canvas");
+        if (mini) this._drawMiniTrack(mini, lvl);
+
+        card.addEventListener("click", () => {
+          if (lvl.id === state.selectedLevel && onLaunch) {
+            onLaunch();
+          } else {
+            onSelect(lvl.id);
+          }
+        });
         this.el.levelGrid.appendChild(card);
       });
+      this.syncHeroSelected(state.selectedLevel);
     }
 
     syncAudioButtons(musicOn, sfxOn) {
@@ -2718,6 +2806,8 @@
       this.rafId = 0;
       this.lastFrameTime = 0;
       this.accumulator = 0;
+      this._transitionTimer = 0;
+      this._isTransitioning = false;
 
       this._onResize = this._onResize.bind(this);
       this._loop = this._loop.bind(this);
@@ -2726,6 +2816,7 @@
     init() {
       this._loadLevel(this.state.selectedLevel, true);
       this._bindUI();
+      this._bindHomeNav();
       this.input.attach();
 
       window.addEventListener("resize", this._onResize);
@@ -2733,11 +2824,43 @@
       this._onResize();
 
       this.ui.syncAudioButtons(this.saveData.musicOn, this.saveData.sfxOn);
-      this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id));
+      this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id), () => this.launchFromHome());
       this.ui.syncMode(this.state);
 
       this.lastFrameTime = performance.now();
       this.rafId = requestAnimationFrame(this._loop);
+    }
+
+    _bindHomeNav() {
+      const scroller = this.ui.el.homeScroll;
+      if (!scroller) return;
+      const links = document.querySelectorAll("[data-nav-link]");
+      const sectionIds = ["home", "profile", "circuits", "controls"];
+
+      links.forEach((link) => {
+        link.addEventListener("click", (e) => {
+          const targetId = link.getAttribute("data-nav-link");
+          const target = targetId ? document.getElementById(targetId) : null;
+          if (target) {
+            e.preventDefault();
+            target.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        });
+      });
+
+      const updateActiveNav = () => {
+        const scrollTop = scroller.scrollTop + 140;
+        let current = "home";
+        for (const id of sectionIds) {
+          const sec = document.getElementById(id);
+          if (sec && sec.offsetTop <= scrollTop) current = id;
+        }
+        document.querySelectorAll(".nav-link").forEach((a) => {
+          a.classList.toggle("active", a.getAttribute("data-nav-link") === current);
+        });
+      };
+
+      scroller.addEventListener("scroll", updateActiveNav, { passive: true });
     }
 
     _onResize() {
@@ -2751,10 +2874,14 @@
     _bindUI() {
       const unlockAudio = () => this.audio.unlock();
 
-      this.ui.el.btnStart.addEventListener("click", () => {
+      const handlePlayNow = () => {
         unlockAudio();
-        this.startRace();
-      });
+        this.launchFromHome();
+      };
+
+      this.ui.el.btnStart.addEventListener("click", handlePlayNow);
+      if (this.ui.el.btnNavPlay) this.ui.el.btnNavPlay.addEventListener("click", handlePlayNow);
+      if (this.ui.el.btnFooterPlay) this.ui.el.btnFooterPlay.addEventListener("click", handlePlayNow);
 
       const toggleMusic = () => {
         unlockAudio();
@@ -2820,9 +2947,9 @@
       };
       this.input.handlers.mute = toggleAllMute;
       this.input.handlers.start = () => {
-        if (this.state.mode === "menu") {
+        if (this.state.mode === "menu" && !this._isTransitioning) {
           unlockAudio();
-          this.startRace();
+          this.launchFromHome();
         }
       };
 
@@ -2835,7 +2962,25 @@
       this.audio.unlock();
       this.state.selectedLevel = levelId;
       this._loadLevel(levelId, true);
-      this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id));
+      this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id), () => this.launchFromHome());
+    }
+
+    /** Smoothly fades/zooms out the homepage into the active race countdown. */
+    launchFromHome() {
+      if (this._isTransitioning || this.state.mode !== "menu") return;
+      this._isTransitioning = true;
+      const overlay = this.ui.el.menuOverlay;
+      overlay.classList.add("is-leaving");
+
+      // Pre-load the selected track immediately so canvas zooms right into the grid
+      this._loadLevel(this.state.selectedLevel, false);
+
+      clearTimeout(this._transitionTimer);
+      this._transitionTimer = window.setTimeout(() => {
+        overlay.classList.remove("is-leaving");
+        this._isTransitioning = false;
+        this.startRace();
+      }, 420);
     }
 
     _loadLevel(levelId, previewMode = false) {
@@ -2891,12 +3036,18 @@
     }
 
     returnToMenu() {
+      clearTimeout(this._transitionTimer);
+      this._isTransitioning = false;
+      this.ui.el.menuOverlay.classList.remove("is-leaving");
       this.state.mode = "menu";
       this.input.reset();
       this.audio.setMusicPlaying(false);
       this._loadLevel(this.state.selectedLevel, true);
-      this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id));
+      this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id), () => this.launchFromHome());
       this.ui.syncMode(this.state);
+      if (this.ui.el.homeScroll) {
+        this.ui.el.homeScroll.scrollTop = 0;
+      }
     }
 
     _showToast(text, type = "info") {

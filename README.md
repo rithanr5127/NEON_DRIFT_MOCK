@@ -6,9 +6,9 @@ A vanilla HTML5 Canvas 2D arcade drift racer built strictly with **4 files** —
 
 ```text
 NEON_DRIFT_/
-├── index.html   # Semantic HTML5 shell, canvas viewport, HUD, overlays, touch controls
-├── style.css    # Responsive neon CSS3 styling, safe-area support, mobile breakpoints
-├── game.js      # Modular vanilla JS engine, 5 circuits, physics, audio, renderer
+├── index.html   # Futuristic homepage (nav, hero, profile, circuits, controls) + game HUD shell
+├── style.css    # Animated neon background FX, responsive homepage & mobile HUD styling
+├── game.js      # Modular vanilla JS engine, mini track previews, 5 circuits, physics, audio
 └── README.md    # Architecture overview, circuits, controls, and run instructions
 ```
 
