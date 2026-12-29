@@ -3626,7 +3626,7 @@
         this.el.statScore.textContent = Math.round(state.score).toLocaleString();
         this.el.statMaxDrift.textContent = Math.round(state.maxDriftBank).toLocaleString();
         this.el.recordBadge.classList.toggle("hidden", !state.newRecord);
-        this.el.btnNextLevel.textContent = isLast ? "PLAY CIRCUIT 01" : "NEXT CIRCUIT";
+        this.el.btnNextLevel.textContent = isLast ? "RETURN HOME" : "NEXT CIRCUIT";
       }
 
       if (m === "gameOver" && state.track) {
@@ -3939,7 +3939,11 @@
 
       this.ui.el.btnNextLevel.addEventListener("click", () => {
         unlockAudio();
-        const nextId = (this.state.selectedLevel + 1) % LEVEL_DEFS.length;
+        if (this.state.mode === "win" || this.state.selectedLevel >= LEVEL_DEFS.length - 1) {
+          this.returnToMenu();
+          return;
+        }
+        const nextId = this.state.selectedLevel + 1;
         this.state.selectedLevel = nextId;
         this.startRace();
       });
