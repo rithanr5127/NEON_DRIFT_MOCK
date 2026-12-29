@@ -609,7 +609,7 @@
       this.touchState[control] = true;
       btn.classList.add("active");
       if (navigator.vibrate) {
-        try { navigator.vibrate(10); } catch {}
+        try { navigator.vibrate(10); } catch { }
       }
       try {
         btn.setPointerCapture(e.pointerId);
@@ -695,7 +695,7 @@
     unlock() {
       if (this.unlocked) {
         if (this.ctx && this.ctx.state === "suspended") {
-          this.ctx.resume().catch(() => {});
+          this.ctx.resume().catch(() => { });
         }
         return;
       }
@@ -721,7 +721,7 @@
         this._initScreechNode();
 
         if (this.ctx.state === "suspended") {
-          this.ctx.resume().catch(() => {});
+          this.ctx.resume().catch(() => { });
         }
         this.unlocked = true;
       } catch {
@@ -3477,7 +3477,7 @@
       const inRace = m === "countdown" || m === "playing" || m === "paused";
       this.el.menuOverlay.classList.toggle("hidden", m !== "menu");
       this.el.pauseOverlay.classList.toggle("hidden", m !== "paused");
-      this.el.completeOverlay.classList.toggle("hidden", m !== "levelComplete" && m !== "win");
+      this.el.completeOverlay.classList.toggle("hidden", m !== "levelComplete");
       this.el.gameOverOverlay.classList.toggle("hidden", m !== "gameOver");
       this.el.countdownOverlay.classList.toggle("hidden", m !== "countdown");
       this.el.hud.classList.toggle("hidden", !inRace);
@@ -3490,11 +3490,11 @@
         this.el.pauseLevelInfo.textContent = `${state.track.def.name} · LAP ${state.lap}/${state.track.def.laps}`;
       }
 
-      if ((m === "levelComplete" || m === "win") && state.track) {
-        const isLast = m === "win" || state.selectedLevel >= LEVEL_DEFS.length - 1;
+      if (m === "levelComplete" && state.track) {
+        const isLast = state.selectedLevel >= LEVEL_DEFS.length - 1;
         const isAcademy = Boolean(state.track.def.noTimePressure);
         this.el.completeEyebrow.textContent = isLast
-          ? "VICTORY · ALL 5 CIRCUITS CONQUERED"
+          ? "ALL 5 CIRCUITS CONQUERED"
           : isAcademy
             ? "ACADEMY GRADUATED"
             : "CIRCUIT CLEARED";
@@ -3705,7 +3705,6 @@
       this.ui.syncMode(this.state);
 
       this.lastFrameTime = performance.now();
-      if (this.rafId) cancelAnimationFrame(this.rafId);
       this.rafId = requestAnimationFrame(this._loop);
     }
 
@@ -3981,8 +3980,7 @@
       }
       Storage.save(this.saveData);
 
-      const isFinalWin = id >= LEVEL_DEFS.length - 1;
-      this.state.mode = isFinalWin ? "win" : "levelComplete";
+      this.state.mode = "levelComplete";
       this.input.reset();
       this.audio.setMusicPlaying(false);
       this.audio.playVictory();
