@@ -38,7 +38,7 @@ NEON_DRIFT_/
 | 02 | **PULSE CIRCUIT** | STREET | 2 | 121 | Moving Barrier | Laser Gate |
 | 03 | **SHADOW RUSH** | PRO | 3 | 126 | Rotating Blocker | Moving Lasers |
 | 04 | **VELOCITY STORM** | ELITE | 3 | 128 | Sliding Barrier | Pulse Hazard |
-| 05 | **ECLIPSE CITADEL** | APEX | 3 | 132 | Apex Crusher | Cross Laser |
+| 05 | **HYPERNOVA FINAL** | APEX | 3 | 134 | Rotating Laser Barrier | Moving Energy Wall |
 
 ## Controls
 
