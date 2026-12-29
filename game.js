@@ -470,11 +470,29 @@
   /* --------------------------------------------------------------------------
      4. Storage — Safe localStorage wrapper
      -------------------------------------------------------------------------- */
+  const ACHIEVEMENTS = [
+    { id: "first_drift", title: "Sideways Rookie", desc: "Bank your first drift combo" },
+    { id: "drift_king", title: "Drift Sovereign", desc: "Bank a single drift of 400+ pts" },
+    { id: "boost_collector", title: "Nitro Hunter", desc: "Collect 5 boost energy orbs" },
+    { id: "first_clear", title: "Academy Graduate", desc: "Complete Level 01: Neon Academy" },
+    { id: "high_scorer", title: "Neon Legend", desc: "Score 2,500+ points in a single run" },
+    { id: "champion", title: "Hypernova Champion", desc: "Complete all 5 neon circuits" },
+  ];
+
   const Storage = {
     key: "neon_drift_save_v1",
 
     load() {
-      const defaults = { bestTimes: {}, bestScores: {}, unlockedLevel: 0, completedLevels: [], musicOn: true, sfxOn: true };
+      const defaults = {
+        bestTimes: {},
+        bestScores: {},
+        unlockedLevel: 0,
+        completedLevels: [],
+        achievements: [],
+        stats: { totalDrifts: 0, totalBoosts: 0, bestSingleScore: 0 },
+        musicOn: true,
+        sfxOn: true,
+      };
       try {
         const raw = window.localStorage.getItem(this.key);
         if (!raw) return defaults;
@@ -484,6 +502,12 @@
           bestScores: data.bestScores || {},
           unlockedLevel: typeof data.unlockedLevel === "number" ? data.unlockedLevel : 0,
           completedLevels: Array.isArray(data.completedLevels) ? data.completedLevels : [],
+          achievements: Array.isArray(data.achievements) ? data.achievements : [],
+          stats: {
+            totalDrifts: data.stats?.totalDrifts || 0,
+            totalBoosts: data.stats?.totalBoosts || 0,
+            bestSingleScore: data.stats?.bestSingleScore || 0,
+          },
           musicOn: data.musicOn !== false,
           sfxOn: data.sfxOn !== false,
         };
@@ -1871,6 +1895,7 @@
       if (banked >= 25) {
         state.score += banked;
         if (banked > state.maxDriftBank) state.maxDriftBank = banked;
+        if (callbacks.onDriftBanked) callbacks.onDriftBanked(banked);
 
         // Tiered Drift-Release Mini-Turbo bonus rewards sustained clean slides!
         let bonusBoost = 0;
@@ -2021,6 +2046,7 @@
             state.academy.boosted = true;
           }
           state.score += 150;
+          if (callbacks.onBoostCollected) callbacks.onBoostCollected();
           audio.playPickup();
           particles.spawnRing(p.x, p.y, 8, 56, "#00f0ff");
           particles.spawnBurst(p.x, p.y, 16, 70, 230, "#00f0ff", 0.2, 0.45, 2.2, 4.2);
@@ -3306,6 +3332,14 @@
         driftPoints: document.getElementById("driftPoints"),
         driftMultiplier: document.getElementById("driftMultiplier"),
         toastBanner: document.getElementById("toastBanner"),
+        achievementToast: document.getElementById("achievementToast"),
+        achToastTitle: document.getElementById("achToastTitle"),
+        achToastDesc: document.getElementById("achToastDesc"),
+        progUnlocked: document.getElementById("progUnlocked"),
+        progCompleted: document.getElementById("progCompleted"),
+        progAchievements: document.getElementById("progAchievements"),
+        progBestScore: document.getElementById("progBestScore"),
+        achievementsGrid: document.getElementById("achievementsGrid"),
         academyGuide: document.getElementById("academyGuide"),
         acadSteer: document.getElementById("acadSteer"),
         acadDrift: document.getElementById("acadDrift"),
@@ -3419,6 +3453,42 @@
         ctx.arc(offX + obs.x * scale, offY + obs.y * scale, 3, 0, Math.PI * 2);
         ctx.fill();
       });
+    }
+
+    renderProgress(save) {
+      if (!this.el.achievementsGrid) return;
+      const earned = new Set(save.achievements || []);
+      const unlockedCount = Math.min(LEVEL_DEFS.length, (save.unlockedLevel || 0) + 1);
+      const completedCount = (save.completedLevels || []).length;
+      if (this.el.progUnlocked) this.el.progUnlocked.textContent = `${unlockedCount} / ${LEVEL_DEFS.length}`;
+      if (this.el.progCompleted) this.el.progCompleted.textContent = `${completedCount} / ${LEVEL_DEFS.length}`;
+      if (this.el.progAchievements) this.el.progAchievements.textContent = `${earned.size} / ${ACHIEVEMENTS.length}`;
+      if (this.el.progBestScore) this.el.progBestScore.textContent = Math.round(save.stats?.bestSingleScore || 0).toLocaleString();
+
+      this.el.achievementsGrid.innerHTML = "";
+      ACHIEVEMENTS.forEach((ach) => {
+        const isEarned = earned.has(ach.id);
+        const card = document.createElement("div");
+        card.className = "ach-card" + (isEarned ? " earned" : "");
+        card.setAttribute("role", "listitem");
+        card.innerHTML = `
+          <span class="ach-status">${isEarned ? "★ UNLOCKED" : "LOCKED"}</span>
+          <span class="ach-title">${ach.title}</span>
+          <span class="ach-desc">${ach.desc}</span>
+        `;
+        this.el.achievementsGrid.appendChild(card);
+      });
+    }
+
+    showAchievementToast(ach) {
+      if (!this.el.achievementToast) return;
+      if (this.el.achToastTitle) this.el.achToastTitle.textContent = ach.title;
+      if (this.el.achToastDesc) this.el.achToastDesc.textContent = ach.desc;
+      this.el.achievementToast.classList.remove("hidden");
+      clearTimeout(this._achTimer);
+      this._achTimer = window.setTimeout(() => {
+        this.el.achievementToast.classList.add("hidden");
+      }, 3400);
     }
 
     syncHeroSelected(levelId) {
@@ -3753,6 +3823,7 @@
 
       this.ui.syncAudioButtons(this.saveData.musicOn, this.saveData.sfxOn);
       this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id), () => this.launchFromHome());
+      this.ui.renderProgress(this.saveData);
       this.ui.syncMode(this.state);
 
       this.lastFrameTime = performance.now();
@@ -3763,7 +3834,7 @@
       const scroller = this.ui.el.homeScroll;
       if (!scroller) return;
       const links = document.querySelectorAll("[data-nav-link]");
-      const sectionIds = ["home", "profile", "circuits", "controls"];
+      const sectionIds = ["home", "profile", "circuits", "progress", "controls"];
 
       links.forEach((link) => {
         link.addEventListener("click", (e) => {
@@ -4000,10 +4071,22 @@
       this.audio.setMusicPlaying(false);
       this._loadLevel(this.state.selectedLevel, true);
       this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id), () => this.launchFromHome());
+      this.ui.renderProgress(this.saveData);
       this.ui.syncMode(this.state);
       if (this.ui.el.homeScroll) {
         this.ui.el.homeScroll.scrollTop = 0;
       }
+    }
+
+    _unlockAchievement(id) {
+      if (!Array.isArray(this.saveData.achievements)) this.saveData.achievements = [];
+      if (this.saveData.achievements.includes(id)) return;
+      const ach = ACHIEVEMENTS.find((a) => a.id === id);
+      if (!ach) return;
+      this.saveData.achievements.push(id);
+      Storage.save(this.saveData);
+      this.audio.playLap(false);
+      this.ui.showAchievementToast(ach);
     }
 
     _showToast(text, type = "info") {
@@ -4034,6 +4117,13 @@
       if (nextUnlock > (this.saveData.unlockedLevel || 0)) {
         this.saveData.unlockedLevel = nextUnlock;
       }
+      if (!this.saveData.stats) this.saveData.stats = { totalDrifts: 0, totalBoosts: 0, bestSingleScore: 0 };
+      if (this.state.score > this.saveData.stats.bestSingleScore) {
+        this.saveData.stats.bestSingleScore = Math.round(this.state.score);
+      }
+      if (id === 0) this._unlockAchievement("first_clear");
+      if (this.state.score >= 2500) this._unlockAchievement("high_scorer");
+      if (this.saveData.completedLevels.length >= LEVEL_DEFS.length) this._unlockAchievement("champion");
       Storage.save(this.saveData);
 
       this.state.mode = "levelComplete";
@@ -4112,6 +4202,23 @@
           this.audio,
           {
             showToast: (txt, type) => this._showToast(txt, type),
+            onDriftBanked: (pts) => {
+              if (!this.saveData.stats) this.saveData.stats = { totalDrifts: 0, totalBoosts: 0, bestSingleScore: 0 };
+              this.saveData.stats.totalDrifts += 1;
+              this._unlockAchievement("first_drift");
+              if (pts >= 400) this._unlockAchievement("drift_king");
+              if (st.score > this.saveData.stats.bestSingleScore) {
+                this.saveData.stats.bestSingleScore = Math.round(st.score);
+              }
+              if (st.score >= 2500) this._unlockAchievement("high_scorer");
+              Storage.save(this.saveData);
+            },
+            onBoostCollected: () => {
+              if (!this.saveData.stats) this.saveData.stats = { totalDrifts: 0, totalBoosts: 0, bestSingleScore: 0 };
+              this.saveData.stats.totalBoosts += 1;
+              if (this.saveData.stats.totalBoosts >= 5) this._unlockAchievement("boost_collector");
+              Storage.save(this.saveData);
+            },
             onLevelComplete: () => this._handleLevelComplete(),
             onGameOver: () => this._handleGameOver(),
           },

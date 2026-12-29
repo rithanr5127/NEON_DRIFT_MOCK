@@ -124,6 +124,13 @@
       <span id="countdownText" class="countdown-text">3</span>
     </div>
 
+    <!-- Floating Achievement Unlocked Toast -->
+    <div id="achievementToast" class="achievement-toast hidden" role="status" aria-live="polite">
+      <span class="ach-toast-eyebrow">ACHIEVEMENT UNLOCKED</span>
+      <span class="ach-toast-title" id="achToastTitle">Sideways Rookie</span>
+      <span class="ach-toast-desc" id="achToastDesc">Bank your first drift combo</span>
+    </div>
+
     <!-- Futuristic Gaming Homepage & Main Menu Overlay -->
     <main id="menuOverlay" class="home-overlay" aria-label="NEON DRIFT Homepage">
       <!-- Animated CSS Neon Horizon & Light Streaks Layer -->
@@ -158,6 +165,7 @@
           <a href="#home" class="nav-link active" data-nav-link="home">HOME</a>
           <a href="#profile" class="nav-link" data-nav-link="profile">PROFILE</a>
           <a href="#circuits" class="nav-link" data-nav-link="circuits">CIRCUITS</a>
+          <a href="#progress" class="nav-link" data-nav-link="progress">PROGRESS</a>
           <a href="#controls" class="nav-link" data-nav-link="controls">CONTROLS</a>
         </div>
 
@@ -298,6 +306,36 @@
           </div>
 
           <div id="levelGrid" class="level-grid" role="list" aria-label="Select Circuit"></div>
+        </section>
+
+        <!-- PLAYER PROGRESS & ACHIEVEMENTS SECTION -->
+        <section id="progress" class="home-section">
+          <div class="section-header">
+            <p class="eyebrow">PLAYER PROGRESS</p>
+            <h2 class="section-title">ACHIEVEMENTS &amp; RECORDS</h2>
+            <p class="section-desc">
+              Your unlocked circuits, best scores, and earned awards persist automatically in your browser.
+            </p>
+          </div>
+          <div class="progress-summary">
+            <div class="hero-stat">
+              <span class="hero-stat-num mono" id="progUnlocked">1 / 5</span>
+              <span class="hero-stat-label">UNLOCKED</span>
+            </div>
+            <div class="hero-stat">
+              <span class="hero-stat-num mono" id="progCompleted">0 / 5</span>
+              <span class="hero-stat-label">COMPLETED</span>
+            </div>
+            <div class="hero-stat">
+              <span class="hero-stat-num mono" id="progAchievements">0 / 6</span>
+              <span class="hero-stat-label">AWARDS</span>
+            </div>
+            <div class="hero-stat">
+              <span class="hero-stat-num mono" id="progBestScore">0</span>
+              <span class="hero-stat-label">BEST SCORE</span>
+            </div>
+          </div>
+          <div id="achievementsGrid" class="achievements-grid" role="list" aria-label="Achievements"></div>
         </section>
 
         <!-- CONTROLS & TIPS SECTION -->
