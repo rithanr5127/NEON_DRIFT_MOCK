@@ -41,9 +41,12 @@
       coastDrag: 1.55,
       steerRate: 2.95,
       driftSteerBonus: 1.24,
-      normalGrip: 7.4,
-      driftGrip: 2.05,
-      naturalDriftSlip: 0.34,
+      normalGrip: 7.6,
+      driftGrip: 1.95,
+      gripBlendRate: 8.5,
+      driftKickImpulse: 0.72,
+      highSpeedSteerDamp: 0.16,
+      naturalDriftSlip: 0.32,
       boostSpeedMult: 1.4,
       boostAccelMult: 1.68,
       boostBurnRate: 30,
@@ -589,6 +592,9 @@
       this.activePointers.set(e.pointerId, { control, btn });
       this.touchState[control] = true;
       btn.classList.add("active");
+      if (navigator.vibrate) {
+        try { navigator.vibrate(10); } catch {}
+      }
       try {
         btn.setPointerCapture(e.pointerId);
       } catch {
@@ -1384,6 +1390,12 @@
       angle: startPoint.angle,
       angularVel: 0,
       steerVisual: 0,
+      currentGrip: CONFIG.CAR.normalGrip,
+      driftHeat: 0,
+      bodyRoll: 0,
+      pitch: 0,
+      wasDriftInput: false,
+      reversing: false,
       speed: 0,
       forwardSpeed: 0,
       lateralSpeed: 0,
@@ -1531,43 +1543,71 @@
       const maxSpd = C.maxSpeed * (car.boosting ? C.boostSpeedMult : 1);
       const accel = C.accel * (car.boosting ? C.boostAccelMult : 1);
 
-      // Longitudinal acceleration / braking
+      // Longitudinal torque curve acceleration / progressive braking
+      const speedNorm = MathUtil.clamp(Math.abs(vFwd) / maxSpd, 0, 1);
+      // Punchy low-end launch torque tapering smoothly near top speed
+      const torqueCurve = car.boosting ? 1.0 : MathUtil.lerp(1.22, 0.72, speedNorm * speedNorm);
       car.braking = input.brake && vFwd > 25;
+      car.reversing = input.brake && vFwd < -8;
+
       if (input.throttle || car.boosting) {
-        vFwd += accel * dt;
+        vFwd += accel * torqueCurve * dt;
+        car.pitch = MathUtil.lerp(car.pitch, car.boosting ? -1 : -0.55, 8 * dt);
       } else if (input.brake) {
         if (vFwd > 15) {
-          vFwd -= C.brakeDecel * dt;
+          vFwd -= C.brakeDecel * (1 + speedNorm * 0.28) * dt;
+          car.pitch = MathUtil.lerp(car.pitch, 0.85, 10 * dt);
         } else {
-          vFwd -= C.accel * 0.56 * dt;
+          vFwd -= C.accel * 0.58 * dt;
+          car.pitch = MathUtil.lerp(car.pitch, 0.35, 8 * dt);
         }
       } else {
         vFwd *= Math.exp(-C.coastDrag * dt);
+        car.pitch = MathUtil.lerp(car.pitch, 0, 7 * dt);
       }
 
       vFwd = MathUtil.clamp(vFwd, -C.maxReverseSpeed, maxSpd);
 
-      // Steering authority scales smoothly with velocity and reverses when backing up
-      const speedFactor = MathUtil.clamp(Math.abs(vFwd) / 145, 0, 1);
+      // Speed-sensitive steering (nimble cornering, planted high-speed stability)
+      const speedFactor = MathUtil.clamp(Math.abs(vFwd) / 135, 0, 1);
+      const highSpeedDamp = 1 - speedNorm * C.highSpeedSteerDamp;
       const dirSign = vFwd >= -5 ? 1 : -1;
-      const driftActiveInput = input.drift && Math.abs(vFwd) > 120;
+      const driftActiveInput = input.drift && Math.abs(vFwd) > 115;
       const turnMult = driftActiveInput ? C.driftSteerBonus : 1.0;
 
-      // Subtle natural counter-steer assistance keeps drifts thrilling and controllable
-      const angularInput = input.steer * C.steerRate * turnMult * speedFactor * dirSign;
-      car.angularVel = MathUtil.lerp(car.angularVel, angularInput, 11 * dt);
-      car.angle = MathUtil.wrapAngle(car.angle + car.angularVel * dt);
-      car.steerVisual = MathUtil.lerp(car.steerVisual, input.steer * 0.52, 12 * dt);
+      // Crisp controlled tail-out yaw kick when initiating a drift while turning
+      if (driftActiveInput && !car.wasDriftInput && input.steer !== 0) {
+        car.angularVel += input.steer * C.driftKickImpulse * speedFactor;
+      }
+      car.wasDriftInput = driftActiveInput;
 
-      // Lateral tire grip (low while drifting -> authentic tail-out slide!)
+      // Self-aligning counter-steer torque keeps long slides controllable & expressive
+      const slipSign = vLat >= 0 ? 1 : -1;
+      const alignTorque =
+        driftActiveInput && Math.abs(vLat) > 60
+          ? -slipSign * MathUtil.clamp(Math.abs(vLat) / 420, 0, 0.45)
+          : 0;
+
+      const angularTarget = input.steer * C.steerRate * highSpeedDamp * turnMult * speedFactor * dirSign + alignTorque;
+      const angularResp = driftActiveInput ? 13 : 11;
+      car.angularVel = MathUtil.lerp(car.angularVel, angularTarget, angularResp * dt);
+      car.angle = MathUtil.wrapAngle(car.angle + car.angularVel * dt);
+      car.steerVisual = MathUtil.lerp(car.steerVisual, input.steer * 0.56, 13 * dt);
+
+      // Smooth blended lateral tire grip (eliminates abrupt snap on drift entry/exit)
       const naturalSlipRatio = Math.abs(vLat) / (Math.abs(vFwd) + 45);
       const sliding = driftActiveInput || naturalSlipRatio > C.naturalDriftSlip;
-      const grip = driftActiveInput ? C.driftGrip : sliding ? 3.55 : C.normalGrip;
-      vLat *= Math.exp(-grip * dt);
+      const targetGrip = driftActiveInput ? C.driftGrip : sliding ? 3.45 : C.normalGrip;
+      car.currentGrip = MathUtil.lerp(car.currentGrip, targetGrip, C.gripBlendRate * dt);
+      vLat *= Math.exp(-car.currentGrip * dt);
+
+      // Subtle lateral body roll driven by side slip & yaw G-force
+      const rollTarget = MathUtil.clamp((vLat / 240) + car.angularVel * 0.14, -1, 1);
+      car.bodyRoll = MathUtil.lerp(car.bodyRoll, rollTarget, 9 * dt);
 
       // Slight forward energy retention while drifting keeps high-speed chains alive
       if (driftActiveInput && input.throttle) {
-        vFwd *= 0.9992;
+        vFwd *= 0.9994;
       }
 
       // Reconstruct world velocity using updated heading
@@ -1596,6 +1636,7 @@
 
       if (isQualifyingDrift) {
         car.drifting = true;
+        car.driftHeat = Math.min(1, car.driftHeat + dt * 0.95);
         state.driftGraceTimer = CONFIG.DRIFT.comboGraceTime;
         state.driftTime += dt;
         state.driftMult = Math.min(
@@ -1607,6 +1648,7 @@
         car.boost = Math.min(C.maxBoost, car.boost + CONFIG.CAR.boostDriftGain * angleIntensity * dt);
       } else {
         car.drifting = false;
+        car.driftHeat = Math.max(0, car.driftHeat - dt * 0.65);
         if (state.activeDriftPoints > 0) {
           state.driftGraceTimer -= dt;
           if (state.driftGraceTimer <= 0) {
@@ -1685,12 +1727,17 @@
       const rrx = car.x + cos * rearDist + sin * trackW;
       const rry = car.y + sin * rearDist - cos * trackW;
 
-      if ((car.drifting || car.slipAngle > 0.28) && car.speed > 120) {
-        const heat = MathUtil.clamp((car.slipAngle - 0.2) / 0.65, 0, 1);
-        const skidColor = heat > 0.62 ? "#ff2a85" : heat > 0.3 ? "#ffb800" : palette.primary;
+      if ((car.drifting || car.slipAngle > 0.28) && car.speed > 115) {
+        const heat = Math.max(car.driftHeat, MathUtil.clamp((car.slipAngle - 0.2) / 0.65, 0, 1));
+        const skidColor = heat > 0.65 ? "#ff2a85" : heat > 0.34 ? "#ffb800" : palette.primary;
         if (car.prevRearLeft && car.prevRearRight) {
-          particles.addSkid(car.prevRearLeft.x, car.prevRearLeft.y, rlx, rly, skidColor, 0.52);
-          particles.addSkid(car.prevRearRight.x, car.prevRearRight.y, rrx, rry, skidColor, 0.52);
+          particles.addSkid(car.prevRearLeft.x, car.prevRearLeft.y, rlx, rly, skidColor, 0.38 + heat * 0.26);
+          particles.addSkid(car.prevRearRight.x, car.prevRearRight.y, rrx, rry, skidColor, 0.38 + heat * 0.26);
+        }
+        // Soft tire smoke plumes grow denser as tire heat climbs
+        if (Math.random() < 0.32 + heat * 0.38) {
+          particles.spawnExhaust(rlx, rly, car.angle + (Math.random() - 0.5) * 0.55, "#b7c9e6", 3.6 + heat * 2.8, 52 + Math.random() * 44);
+          particles.spawnExhaust(rrx, rry, car.angle + (Math.random() - 0.5) * 0.55, "#b7c9e6", 3.6 + heat * 2.8, 52 + Math.random() * 44);
         }
         if (Math.random() < 0.65) {
           particles.spawnExhaust(rlx, rly, car.angle + (Math.random() - 0.5) * 0.5, skidColor, 2.3, 120 + Math.random() * 90);
@@ -2633,120 +2680,186 @@
       ctx.rotate(car.angle);
       if (blink) ctx.globalAlpha = 0.45;
 
-      // Grounded ambient occlusion drop shadow for realistic depth
-      ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
+      // Grounded ambient occlusion drop shadow (shifts subtly with lateral roll)
+      const shadowRoll = (car.bodyRoll || 0) * 2.2;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.56)";
       ctx.beginPath();
-      ctx.roundRect(-24, -10, 52, 28, 8);
+      ctx.roundRect(-25, -11 + shadowRoll, 54, 30, 9);
       ctx.fill();
 
       // Volumetric headlight cones
-      const beam = ctx.createLinearGradient(20, 0, 145, 0);
-      beam.addColorStop(0, "rgba(210, 250, 255, 0.34)");
+      const beam = ctx.createLinearGradient(20, 0, 160, 0);
+      beam.addColorStop(0, "rgba(215, 250, 255, 0.38)");
+      beam.addColorStop(0.65, "rgba(180, 240, 255, 0.12)");
       beam.addColorStop(1, "rgba(210, 250, 255, 0)");
       ctx.fillStyle = beam;
       ctx.beginPath();
-      ctx.moveTo(20, -9);
-      ctx.lineTo(145, -42);
-      ctx.lineTo(145, 42);
-      ctx.lineTo(20, 9);
+      ctx.moveTo(21, -10);
+      ctx.lineTo(160, -48);
+      ctx.lineTo(160, 48);
+      ctx.lineTo(21, 10);
       ctx.closePath();
       ctx.fill();
 
-      // Chassis neon underglow
-      const glowColor = car.boosting ? "#ffb800" : pal.primary;
+      // Dynamic chassis neon underglow (shifts cyan -> magenta on hot drift, amber on boost)
+      const glowColor = car.boosting
+        ? "#ffb800"
+        : (car.driftHeat || 0) > 0.58
+          ? "#ff2a85"
+          : pal.primary;
       ctx.shadowColor = glowColor;
-      ctx.shadowBlur = car.boosting ? 28 : 18;
-      ctx.fillStyle = MathUtil.hexToRgba(glowColor, 0.28);
+      ctx.shadowBlur = car.boosting ? 30 : 18 + (car.driftHeat || 0) * 10;
+      ctx.fillStyle = MathUtil.hexToRgba(glowColor, 0.30);
       ctx.beginPath();
-      ctx.roundRect(-27, -15, 54, 30, 8);
+      ctx.roundRect(-27, -15, 55, 30, 8);
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      // Wheels (front pair visibly pivots with steering input!)
-      const drawWheel = (wx, wy, ang) => {
+      // Detailed wheels with alloy rim highlight (front pair pivots with steering!)
+      const drawWheel = (wx, wy, ang, rearHot) => {
         ctx.save();
         ctx.translate(wx, wy);
         ctx.rotate(ang);
-        ctx.fillStyle = "#080b14";
-        ctx.strokeStyle = "#486085";
-        ctx.lineWidth = 1;
-        ctx.fillRect(-6, -3, 12, 6);
-        ctx.strokeRect(-6, -3, 12, 6);
+        ctx.fillStyle = "#060912";
+        ctx.strokeStyle = rearHot ? "#ff4d7d" : "#526a92";
+        ctx.lineWidth = rearHot ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.roundRect(-6.5, -3.2, 13, 6.4, 1.8);
+        ctx.fill();
+        ctx.stroke();
+        // Alloy rim center accent
+        ctx.fillStyle = rearHot ? "#ffb800" : "#8fa9d1";
+        ctx.fillRect(-3.5, -1.2, 7, 2.4);
         ctx.restore();
       };
-      drawWheel(-14, -12, 0);
-      drawWheel(-14, 12, 0);
-      drawWheel(13, -12, car.steerVisual);
-      drawWheel(13, 12, car.steerVisual);
+      const hotBrakes = car.braking || (car.driftHeat || 0) > 0.35;
+      drawWheel(-14, -12.8, 0, hotBrakes);
+      drawWheel(-14, 12.8, 0, hotBrakes);
+      drawWheel(13, -12.4, car.steerVisual, false);
+      drawWheel(13, 12.4, car.steerVisual, false);
 
-      // Nitro exhaust jets
+      // Dual adaptive nitro exhaust plasma cones (outer amber/cyan + white-hot core)
       if (car.boosting) {
-        const flicker = 14 + Math.random() * 14;
+        const flicker = 16 + Math.random() * 18;
         ctx.fillStyle = "#ffb800";
         ctx.beginPath();
-        ctx.moveTo(-24, -7);
-        ctx.lineTo(-24 - flicker, -4.5);
-        ctx.lineTo(-24, -2);
-        ctx.moveTo(-24, 2);
-        ctx.lineTo(-24 - flicker, 4.5);
-        ctx.lineTo(-24, 7);
+        ctx.moveTo(-25, -8);
+        ctx.lineTo(-25 - flicker, -5);
+        ctx.lineTo(-25, -2);
+        ctx.moveTo(-25, 2);
+        ctx.lineTo(-25 - flicker, 5);
+        ctx.lineTo(-25, 8);
+        ctx.fill();
+
+        ctx.fillStyle = "#e8ffff";
+        ctx.beginPath();
+        ctx.moveTo(-25, -6.5);
+        ctx.lineTo(-25 - flicker * 0.56, -5);
+        ctx.lineTo(-25, -3.5);
+        ctx.moveTo(-25, 3.5);
+        ctx.lineTo(-25 - flicker * 0.56, 5);
+        ctx.lineTo(-25, 6.5);
+        ctx.fill();
+      } else if (car.forwardSpeed > 80) {
+        const idleFlame = 4 + Math.random() * 5;
+        ctx.fillStyle = MathUtil.hexToRgba(pal.primary, 0.72);
+        ctx.beginPath();
+        ctx.moveTo(-25, -6.5);
+        ctx.lineTo(-25 - idleFlame, -5);
+        ctx.lineTo(-25, -3.5);
+        ctx.moveTo(-25, 3.5);
+        ctx.lineTo(-25 - idleFlame, 5);
+        ctx.lineTo(-25, 6.5);
         ctx.fill();
       }
 
-      // Main sculpted body shell
-      const bodyGrad = ctx.createLinearGradient(-24, 0, 24, 0);
-      bodyGrad.addColorStop(0, "#171d38");
-      bodyGrad.addColorStop(0.55, "#23305e");
-      bodyGrad.addColorStop(1, "#334782");
+      // Main sculpted wide-body shell (subtle front splitter + rear fender flares)
+      const bodyGrad = ctx.createLinearGradient(-25, -12, 26, 12);
+      bodyGrad.addColorStop(0, "#12172f");
+      bodyGrad.addColorStop(0.5, "#23305e");
+      bodyGrad.addColorStop(1, "#395294");
       ctx.fillStyle = bodyGrad;
       ctx.strokeStyle = glowColor;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.1;
       ctx.beginPath();
-      ctx.moveTo(25, -7);
-      ctx.lineTo(18, -12);
-      ctx.lineTo(-22, -12);
-      ctx.lineTo(-25, -8);
-      ctx.lineTo(-25, 8);
-      ctx.lineTo(-22, 12);
-      ctx.lineTo(18, 12);
-      ctx.lineTo(25, 7);
+      ctx.moveTo(27, -6);
+      ctx.lineTo(22, -11);
+      ctx.lineTo(8, -12);
+      ctx.lineTo(-8, -13);
+      ctx.lineTo(-22, -13);
+      ctx.lineTo(-26, -8);
+      ctx.lineTo(-26, 8);
+      ctx.lineTo(-22, 13);
+      ctx.lineTo(-8, 13);
+      ctx.lineTo(8, 12);
+      ctx.lineTo(22, 11);
+      ctx.lineTo(27, 6);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Hood racing stripe
-      ctx.fillStyle = MathUtil.hexToRgba(pal.secondary, 0.85);
-      ctx.fillRect(-10, -2.5, 31, 5);
+      // Side air intakes
+      ctx.fillStyle = "rgba(4, 7, 18, 0.72)";
+      ctx.fillRect(-5, -12, 9, 2.5);
+      ctx.fillRect(-5, 9.5, 9, 2.5);
 
-      // Cockpit canopy glass
-      const glassGrad = ctx.createLinearGradient(-6, -8, 10, 8);
-      glassGrad.addColorStop(0, "#051a2e");
-      glassGrad.addColorStop(0.5, MathUtil.hexToRgba(pal.primary, 0.65));
+      // Dual-tone hood racing stripe & louver vents
+      ctx.fillStyle = MathUtil.hexToRgba(pal.secondary, 0.9);
+      ctx.fillRect(-10, -2.6, 33, 5.2);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+      ctx.fillRect(-10, -0.7, 33, 1.4);
+
+      ctx.fillStyle = "rgba(5, 8, 20, 0.75)";
+      ctx.fillRect(10, -7, 5, 2);
+      ctx.fillRect(10, 5, 5, 2);
+
+      // Reflective panoramic cockpit canopy glass
+      const glassGrad = ctx.createLinearGradient(-8, -8, 10, 8);
+      glassGrad.addColorStop(0, "#041628");
+      glassGrad.addColorStop(0.45, MathUtil.hexToRgba(pal.primary, 0.72));
       glassGrad.addColorStop(1, "#071022");
       ctx.fillStyle = glassGrad;
       ctx.beginPath();
-      ctx.roundRect(-8, -8, 18, 16, 4);
+      ctx.roundRect(-9, -8.5, 19, 17, 4.5);
       ctx.fill();
 
-      // Rear carbon wing spoiler
-      ctx.fillStyle = "#0b0f1f";
-      ctx.strokeStyle = pal.secondary;
+      // Diagonal windshield specular reflection glint
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
       ctx.lineWidth = 1.6;
-      ctx.fillRect(-25, -13, 5, 26);
-      ctx.strokeRect(-25, -13, 5, 26);
+      ctx.beginPath();
+      ctx.moveTo(2, -7);
+      ctx.lineTo(8, 2);
+      ctx.stroke();
 
-      // Headlights
+      // Rear carbon GT wing spoiler with endplate glow
+      ctx.fillStyle = "#0a0e1d";
+      ctx.strokeStyle = pal.secondary;
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-26, -14, 5.5, 28);
+      ctx.strokeRect(-26, -14, 5.5, 28);
+      ctx.fillStyle = pal.primary;
+      ctx.fillRect(-25, -14, 3.5, 2.5);
+      ctx.fillRect(-25, 11.5, 3.5, 2.5);
+
+      // Front LED headlights
       ctx.fillStyle = "#e8ffff";
-      ctx.fillRect(22, -9, 3, 5);
-      ctx.fillRect(22, 4, 3, 5);
+      ctx.fillRect(23.5, -9, 3, 4.5);
+      ctx.fillRect(23.5, 4.5, 3, 4.5);
 
-      // Brake / Drift taillights
+      // Tail / Brake / Reverse LED light bar
       const tailBright = car.braking || car.drifting;
-      ctx.shadowColor = "#ff2a5f";
-      ctx.shadowBlur = tailBright ? 16 : 6;
-      ctx.fillStyle = tailBright ? "#ff4d7d" : "#a81b44";
-      ctx.fillRect(-25, -9, 2.5, 6);
-      ctx.fillRect(-25, 3, 2.5, 6);
+      if (car.reversing) {
+        ctx.shadowColor = "#ffffff";
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = "#f2f8ff";
+        ctx.fillRect(-26.2, -9, 2.6, 5);
+        ctx.fillRect(-26.2, 4, 2.6, 5);
+      } else {
+        ctx.shadowColor = "#ff2a5f";
+        ctx.shadowBlur = tailBright ? 18 : 7;
+        ctx.fillStyle = tailBright ? "#ff4d7d" : "#a81b44";
+        ctx.fillRect(-26.2, -10, 2.6, 20);
+      }
       ctx.shadowBlur = 0;
 
       ctx.restore();
