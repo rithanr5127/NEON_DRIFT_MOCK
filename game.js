@@ -975,6 +975,10 @@
       this._playTone(260, 58, 0.55, "sawtooth", 0.22);
       setTimeout(() => this._playTone(165, 42, 0.65, "triangle", 0.2), 140);
     }
+
+    playUiClick() {
+      this._playTone(660, 920, 0.06, "triangle", 0.09);
+    }
   }
 
   /* --------------------------------------------------------------------------
@@ -3800,6 +3804,7 @@
 
       const handlePlayNow = () => {
         unlockAudio();
+        this.audio.playUiClick();
         this.launchFromHome();
       };
 
@@ -3813,6 +3818,7 @@
         this.audio.setMusicEnabled(this.saveData.musicOn);
         Storage.save(this.saveData);
         this.ui.syncAudioButtons(this.saveData.musicOn, this.saveData.sfxOn);
+        this.audio.playUiClick();
       };
 
       const toggleSfx = () => {
@@ -3821,6 +3827,7 @@
         this.audio.setSfxEnabled(this.saveData.sfxOn);
         Storage.save(this.saveData);
         this.ui.syncAudioButtons(this.saveData.musicOn, this.saveData.sfxOn);
+        if (this.saveData.sfxOn) this.audio.playUiClick();
       };
 
       const toggleAllMute = () => {
@@ -3899,6 +3906,7 @@
     selectLevel(levelId) {
       if (levelId > (this.saveData.unlockedLevel || 0)) return;
       this.audio.unlock();
+      this.audio.playUiClick();
       this.state.selectedLevel = levelId;
       this._loadLevel(levelId, true);
       this.ui.renderLevelGrid(this.state, (id) => this.selectLevel(id), () => this.launchFromHome());
