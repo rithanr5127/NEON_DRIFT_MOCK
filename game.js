@@ -1115,6 +1115,95 @@
         };
       });
 
+      // Deterministic seeded PRNG so each circuit's futuristic skyline is consistent
+      let seed = (def.id + 1) * 9301 + 49297;
+      const rand = () => {
+        seed = (seed * 9301 + 49297) % 233280;
+        return seed / 233280;
+      };
+
+      // Sector checkpoint anchor markers (matches PhysicsEngine 1, 2, 3 sectors)
+      const sectorLines = [
+        { label: "S1", ...sampleAtFraction(0.275) },
+        { label: "S2", ...sampleAtFraction(0.525) },
+        { label: "S3", ...sampleAtFraction(0.80) },
+      ];
+
+      // Painted directional chevron arrows guiding driver sightlines
+      const chevrons = [];
+      for (let f = 0.04; f < 0.96; f += 0.08) {
+        chevrons.push(sampleAtFraction(f));
+      }
+
+      // Roadside neon light pylons casting soft glow pools onto asphalt edges
+      const lightPosts = [];
+      const postStep = Math.max(12, Math.floor(count / 18));
+      for (let i = 0; i < count; i += postStep) {
+        const p = points[i];
+        const side = (Math.floor(i / postStep) % 2 === 0) ? 1 : -1;
+        lightPosts.push({
+          x: p.x + p.nx * (hw + 22) * side,
+          y: p.y + p.ny * (hw + 22) * side,
+          roadX: p.x + p.nx * (hw - 8) * side,
+          roadY: p.y + p.ny * (hw - 8) * side,
+          angle: p.angle,
+          side,
+          color: side === 1 ? def.palette.primary : def.palette.secondary,
+        });
+      }
+
+      // Futuristic skyscraper rooftops placed safely outside the track deck
+      const buildings = [];
+      const padBound = hw + 380;
+      const bMinX = minX - padBound;
+      const bMaxX = maxX + padBound;
+      const bMinY = minY - padBound;
+      const bMaxY = maxY + padBound;
+      for (let attempt = 0; attempt < 220 && buildings.length < 44; attempt++) {
+        const bx = MathUtil.lerp(bMinX, bMaxX, rand());
+        const by = MathUtil.lerp(bMinY, bMaxY, rand());
+        const bw = 64 + rand() * 116;
+        const bh = 64 + rand() * 116;
+        const bRadius = Math.hypot(bw, bh) * 0.52;
+
+        // Guarantee generous clearance from every road segment
+        let safe = true;
+        for (let i = 0; i < count; i += 4) {
+          const p = points[i];
+          const minAllowed = hw + bRadius + 46;
+          if (MathUtil.distSq(bx, by, p.x, p.y) < minAllowed * minAllowed) {
+            safe = false;
+            break;
+          }
+        }
+        if (!safe) continue;
+
+        // Prevent overlapping neighboring rooftops
+        for (const other of buildings) {
+          const d = bRadius + other.radius + 14;
+          if (MathUtil.distSq(bx, by, other.x, other.y) < d * d) {
+            safe = false;
+            break;
+          }
+        }
+        if (!safe) continue;
+
+        const accentPick = rand();
+        buildings.push({
+          x: bx,
+          y: by,
+          w: bw,
+          h: bh,
+          radius: bRadius,
+          heightTier: 1 + Math.floor(rand() * 3),
+          angle: (rand() - 0.5) * 0.16,
+          color: accentPick > 0.62 ? def.palette.secondary : accentPick > 0.25 ? def.palette.primary : def.palette.accent,
+          beaconPhase: rand() * Math.PI * 2,
+          hasHelipad: rand() > 0.72 && bw > 95 && bh > 95,
+          windowSeed: Math.floor(rand() * 999),
+        });
+      }
+
       return {
         def,
         points,
@@ -1131,6 +1220,10 @@
         pickups,
         speedPads,
         obstacles,
+        sectorLines,
+        chevrons,
+        lightPosts,
+        buildings,
         sampleAtFraction,
 
         /** Finds exact closest point on the closed track spline to (px, py). */
@@ -1798,6 +1891,48 @@
       this.height = 720;
       this.dpr = 1;
       this.stars = this._createStars(90);
+      this.embers = this._createEmbers(38);
+      this.asphaltPattern = this._createAsphaltPattern();
+    }
+
+    _createAsphaltPattern() {
+      try {
+        const off = document.createElement("canvas");
+        off.width = 128;
+        off.height = 128;
+        const octx = off.getContext("2d");
+        if (!octx) return null;
+
+        octx.fillStyle = "rgba(0, 0, 0, 0)";
+        octx.fillRect(0, 0, 128, 128);
+        // Subtle tactile micro-aggregate speckle (zero runtime cost once cached)
+        for (let i = 0; i < 650; i++) {
+          const x = Math.random() * 128;
+          const y = Math.random() * 128;
+          const bright = Math.random() > 0.5;
+          octx.fillStyle = bright ? "rgba(255, 255, 255, 0.032)" : "rgba(0, 0, 0, 0.16)";
+          octx.fillRect(x, y, 1.5, 1.5);
+        }
+        return this.ctx.createPattern(off, "repeat");
+      } catch {
+        return null;
+      }
+    }
+
+    _createEmbers(count) {
+      const arr = [];
+      for (let i = 0; i < count; i++) {
+        arr.push({
+          x: Math.random(),
+          y: Math.random(),
+          vx: 0.015 + Math.random() * 0.035,
+          vy: 0.006 + Math.random() * 0.018,
+          len: 6 + Math.random() * 14,
+          alpha: 0.12 + Math.random() * 0.25,
+          colorPick: i % 3,
+        });
+      }
+      return arr;
     }
 
     _createStars(count) {
@@ -1847,13 +1982,26 @@
       // 2. Parallax ambient grid & starlight dust
       this._drawBackdropGrid(state, pal);
 
+      // Compute visible world bounds for efficient offscreen culling
+      const halfViewW = (this.width * 0.5) / state.camera.zoom + 160;
+      const halfViewH = (this.height * 0.5) / state.camera.zoom + 160;
+      const viewBounds = {
+        minX: state.camera.x - halfViewW,
+        maxX: state.camera.x + halfViewW,
+        minY: state.camera.y - halfViewH,
+        maxY: state.camera.y + halfViewH,
+      };
+
       ctx.save();
       ctx.translate(this.width * 0.5 + sx, this.height * 0.5 + sy);
       ctx.scale(state.camera.zoom, state.camera.zoom);
       ctx.translate(-state.camera.x, -state.camera.y);
 
-      // 3. Track asphalt, neon rails, curbs, center dashes, speed pads, gantry
-      this._drawTrack(track, state.worldTime, pal);
+      // 2b. Futuristic city rooftops below the elevated cyber viaduct
+      this._drawCityscape(track, state.worldTime, pal, viewBounds);
+
+      // 3. Track asphalt, texture, depth shadow, neon rails, road markings, sector strips, gantry
+      this._drawTrack(track, state.worldTime, pal, viewBounds);
 
       // 4. Tire skid marks under car
       this._drawSkids(particles);
@@ -1864,22 +2012,28 @@
       // 6. Active hazards (exact 2 per level) with clear telegraph visuals
       this._drawObstacles(track, state.worldTime, pal);
 
-      // 7. Car + diegetic drift arc
+      // 7. Car + grounded shadow + diegetic drift arc
       if (state.car) {
         this._drawCar(state.car, state.worldTime, pal);
       }
 
-      // 8. Shockwave rings & spark/flame particles
+      // 8. Roadside light pylon heads & subtle additive road glow pools
+      this._drawLightPosts(track, state.worldTime, pal, viewBounds);
+
+      // 9. Shockwave rings & spark/flame particles
       this._drawEffects(particles);
 
       ctx.restore();
 
-      // 9. Boost speed-lines around viewport edges
+      // 10. Subtle atmospheric embers drifting in viewport space
+      this._drawAmbientEmbers(state.worldTime, pal);
+
+      // 11. Boost speed-lines around viewport edges
       if (state.car && state.car.boosting && state.mode === "playing") {
         this._drawSpeedLines(state.worldTime, pal.accent);
       }
 
-      // 10. Crisp corner minimap during play
+      // 12. Crisp corner minimap during play
       if (state.mode === "playing" || state.mode === "countdown" || state.mode === "paused") {
         this._drawMinimap(state, pal);
       }
@@ -1928,7 +2082,73 @@
       ctx.closePath();
     }
 
-    _drawTrack(track, worldTime, pal) {
+    _drawCityscape(track, worldTime, pal, view) {
+      const ctx = this.ctx;
+      const list = track.buildings;
+      if (!list) return;
+
+      ctx.save();
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (
+          b.x + b.radius < view.minX || b.x - b.radius > view.maxX ||
+          b.y + b.radius < view.minY || b.y - b.radius > view.maxY
+        ) {
+          continue;
+        }
+
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(b.angle);
+
+        const hw = b.w * 0.5;
+        const hh = b.h * 0.5;
+        const depth = 10 + b.heightTier * 8;
+
+        // Grounded building shadow offset for crisp isometric depth
+        ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+        ctx.fillRect(-hw + depth, -hh + depth, b.w, b.h);
+
+        // Dark skyscraper body shell
+        ctx.fillStyle = "#080c1c";
+        ctx.fillRect(-hw, -hh, b.w, b.h);
+
+        // Subtle recessed rooftop deck
+        ctx.fillStyle = "#0e152c";
+        ctx.fillRect(-hw + 8, -hh + 8, b.w - 16, b.h - 16);
+
+        // Neon architectural trim
+        ctx.strokeStyle = MathUtil.hexToRgba(b.color, 0.42);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-hw, -hh, b.w, b.h);
+
+        // Lit interior window grid strip along edges
+        ctx.fillStyle = MathUtil.hexToRgba(b.color, 0.16);
+        const stripW = Math.max(10, b.w - 28);
+        ctx.fillRect(-stripW * 0.5, -hh + 14, stripW, 4);
+        ctx.fillRect(-stripW * 0.5, hh - 18, stripW, 4);
+
+        if (b.hasHelipad) {
+          ctx.strokeStyle = MathUtil.hexToRgba(pal.accent, 0.28);
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.min(hw, hh) * 0.44, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Pulsing aviation/cyber rooftop beacon
+        const pulse = 0.35 + 0.65 * Math.pow((Math.sin(worldTime * 2.1 + b.beaconPhase) + 1) * 0.5, 2);
+        ctx.fillStyle = MathUtil.hexToRgba(b.color, pulse);
+        ctx.beginPath();
+        ctx.arc(-hw + 8, -hh + 8, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    _drawTrack(track, worldTime, pal, view) {
       const ctx = this.ctx;
       const fullWidth = track.halfWidth * 2;
 
@@ -1936,78 +2156,159 @@
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
 
-      // Wide outer neon floor glow
+      // 1. Elevated viaduct drop shadow for floating highway depth
+      ctx.save();
+      ctx.translate(22, 26);
       this._traceTrackCenter(ctx, track);
-      ctx.strokeStyle = MathUtil.hexToRgba(pal.primary, 0.13);
-      ctx.lineWidth = fullWidth + 68;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.54)";
+      ctx.lineWidth = fullWidth + 46;
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Wide atmospheric outer neon floor bloom
+      this._traceTrackCenter(ctx, track);
+      ctx.strokeStyle = MathUtil.hexToRgba(pal.primary, 0.14);
+      ctx.lineWidth = fullWidth + 78;
       ctx.stroke();
 
-      // Outer energy barrier shadow curb
+      // 3. Outer concrete/carbon barrier apron
       this._traceTrackCenter(ctx, track);
       ctx.strokeStyle = pal.curbB;
-      ctx.lineWidth = fullWidth + 24;
+      ctx.lineWidth = fullWidth + 28;
       ctx.stroke();
 
-      // Alternating high-contrast neon rumble curbs
+      // 4. Alternating high-contrast neon rumble curbs
       this._traceTrackCenter(ctx, track);
       ctx.strokeStyle = pal.curbA;
-      ctx.lineWidth = fullWidth + 14;
+      ctx.lineWidth = fullWidth + 15;
       ctx.setLineDash([34, 34]);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Asphalt surface
+      // 5. Asphalt base deck + cached procedural surface grain pattern
       this._traceTrackCenter(ctx, track);
       ctx.strokeStyle = pal.road;
       ctx.lineWidth = fullWidth;
       ctx.stroke();
 
-      // Subtle inner racing lane sheen
+      if (this.asphaltPattern) {
+        this._traceTrackCenter(ctx, track);
+        ctx.strokeStyle = this.asphaltPattern;
+        ctx.lineWidth = fullWidth;
+        ctx.stroke();
+      }
+
+      // 6. Subtle inner racing groove & shoulder depth shading
       this._traceTrackCenter(ctx, track);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.035)";
-      ctx.lineWidth = fullWidth * 0.62;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.16)";
+      ctx.lineWidth = fullWidth * 0.92;
       ctx.stroke();
 
-      // Glowing boundary rails (left + right edge)
-      const traceSide = (sign) => {
+      this._traceTrackCenter(ctx, track);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
+      ctx.lineWidth = fullWidth * 0.56;
+      ctx.stroke();
+
+      // 7. Crisp inner shoulder guide lines
+      const traceSide = (sign, offset) => {
         ctx.beginPath();
         const pts = track.points;
         for (let i = 0; i < pts.length; i++) {
           const p = pts[i];
-          const x = p.x + p.nx * track.halfWidth * sign;
-          const y = p.y + p.ny * track.halfWidth * sign;
+          const x = p.x + p.nx * (track.halfWidth + offset) * sign;
+          const y = p.y + p.ny * (track.halfWidth + offset) * sign;
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
         ctx.closePath();
       };
 
+      ctx.strokeStyle = MathUtil.hexToRgba(pal.primary, 0.22);
+      ctx.lineWidth = 2;
+      traceSide(1, -14);
+      ctx.stroke();
+      traceSide(-1, -14);
+      ctx.stroke();
+
+      // 8. Painted directional chevron arrows for clear forward sightlines
+      if (track.chevrons) {
+        ctx.save();
+        ctx.strokeStyle = MathUtil.hexToRgba(pal.primary, 0.2);
+        ctx.lineWidth = 3.5;
+        for (let i = 0; i < track.chevrons.length; i++) {
+          const ch = track.chevrons[i];
+          if (ch.x < view.minX || ch.x > view.maxX || ch.y < view.minY || ch.y > view.maxY) continue;
+          ctx.save();
+          ctx.translate(ch.x, ch.y);
+          ctx.rotate(ch.angle);
+          ctx.beginPath();
+          ctx.moveTo(-12, -22);
+          ctx.lineTo(10, 0);
+          ctx.lineTo(-12, 22);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // 9. Glowing boundary rails (left + right edge) + outer glow pass
       ctx.strokeStyle = pal.roadEdge;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4.2;
       ctx.shadowColor = pal.roadEdge;
       ctx.shadowBlur = 14;
-      traceSide(1);
+      traceSide(1, 0);
       ctx.stroke();
-      traceSide(-1);
+      traceSide(-1, 0);
       ctx.stroke();
       ctx.shadowBlur = 0;
 
-      // Dashed centerline
+      // Crisp bright inner filament core on rails for razor-sharp night visibility
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.52)";
+      ctx.lineWidth = 1.2;
+      traceSide(1, 0);
+      ctx.stroke();
+      traceSide(-1, 0);
+      ctx.stroke();
+
+      // 10. Dashed neon centerline
       this._traceTrackCenter(ctx, track);
-      ctx.strokeStyle = MathUtil.hexToRgba(pal.primary, 0.28);
+      ctx.strokeStyle = MathUtil.hexToRgba(pal.primary, 0.34);
       ctx.lineWidth = 3;
       ctx.setLineDash([24, 34]);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Animated neon speed pads
+      // 11. Sector checkpoint line strips (visually matches HUD S1/S2/S3 dots)
+      if (track.sectorLines) {
+        for (const sec of track.sectorLines) {
+          if (sec.x < view.minX || sec.x > view.maxX || sec.y < view.minY || sec.y > view.maxY) continue;
+          ctx.save();
+          ctx.translate(sec.x, sec.y);
+          ctx.rotate(sec.angle);
+          ctx.strokeStyle = MathUtil.hexToRgba(pal.accent, 0.42);
+          ctx.lineWidth = 3;
+          ctx.setLineDash([12, 10]);
+          ctx.beginPath();
+          ctx.moveTo(0, -track.halfWidth + 6);
+          ctx.lineTo(0, track.halfWidth - 6);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = MathUtil.hexToRgba(pal.accent, 0.58);
+          ctx.font = "800 12px monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(sec.label, 0, -track.halfWidth - 10);
+          ctx.restore();
+        }
+      }
+
+      // 12. Animated neon speed pads
       for (const pad of track.speedPads) {
         ctx.save();
         ctx.translate(pad.x, pad.y);
         ctx.rotate(pad.angle);
-        ctx.fillStyle = MathUtil.hexToRgba("#39ff9f", 0.14);
-        ctx.strokeStyle = MathUtil.hexToRgba("#39ff9f", 0.65);
-        ctx.lineWidth = 2;
+        ctx.fillStyle = MathUtil.hexToRgba("#39ff9f", 0.16);
+        ctx.strokeStyle = MathUtil.hexToRgba("#39ff9f", 0.72);
+        ctx.lineWidth = 2.2;
         ctx.fillRect(-pad.halfLen, -pad.halfWid, pad.halfLen * 2, pad.halfWid * 2);
         ctx.strokeRect(-pad.halfLen, -pad.halfWid, pad.halfLen * 2, pad.halfWid * 2);
 
@@ -2026,7 +2327,7 @@
         ctx.restore();
       }
 
-      // Checkered Start / Finish Line & Gantry Pylons
+      // 13. Checkered Start / Finish Line & Twin Illuminated Gantry Arch
       const st = track.start;
       ctx.save();
       ctx.translate(st.x, st.y);
@@ -2041,15 +2342,77 @@
           ctx.fillRect(-cellW + r * cellW, -track.halfWidth + c * cellH, cellW, cellH);
         }
       }
+      // Subtle overhead gantry crossbeam glow across start line
+      const archGrad = ctx.createLinearGradient(0, -track.halfWidth, 0, track.halfWidth);
+      archGrad.addColorStop(0, MathUtil.hexToRgba(pal.primary, 0.36));
+      archGrad.addColorStop(0.5, "rgba(255, 255, 255, 0.14)");
+      archGrad.addColorStop(1, MathUtil.hexToRgba(pal.secondary, 0.36));
+      ctx.fillStyle = archGrad;
+      ctx.fillRect(-3, -track.halfWidth - 4, 6, fullWidth + 8);
+
       // Glowing gantry pillars
       ctx.shadowColor = pal.primary;
       ctx.shadowBlur = 18;
       ctx.fillStyle = pal.primary;
-      ctx.fillRect(-6, -track.halfWidth - 18, 12, 18);
-      ctx.fillRect(-6, track.halfWidth, 12, 18);
+      ctx.fillRect(-8, -track.halfWidth - 22, 16, 22);
+      ctx.fillStyle = pal.secondary;
+      ctx.shadowColor = pal.secondary;
+      ctx.fillRect(-8, track.halfWidth, 16, 22);
       ctx.shadowBlur = 0;
       ctx.restore();
 
+      ctx.restore();
+    }
+
+    _drawLightPosts(track, worldTime, pal, view) {
+      const ctx = this.ctx;
+      const posts = track.lightPosts;
+      if (!posts) return;
+
+      ctx.save();
+      for (let i = 0; i < posts.length; i++) {
+        const lp = posts[i];
+        if (lp.x < view.minX || lp.x > view.maxX || lp.y < view.minY || lp.y > view.maxY) continue;
+
+        // Soft pool of neon light cast across the road shoulder
+        const pool = ctx.createRadialGradient(lp.roadX, lp.roadY, 2, lp.roadX, lp.roadY, 68);
+        pool.addColorStop(0, MathUtil.hexToRgba(lp.color, 0.16));
+        pool.addColorStop(1, MathUtil.hexToRgba(lp.color, 0));
+        ctx.fillStyle = pool;
+        ctx.beginPath();
+        ctx.arc(lp.roadX, lp.roadY, 68, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pylon housing base + luminous cap
+        ctx.fillStyle = "#10172b";
+        ctx.beginPath();
+        ctx.arc(lp.x, lp.y, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        const shimmer = 0.72 + 0.28 * Math.sin(worldTime * 2.5 + i);
+        ctx.fillStyle = MathUtil.hexToRgba(lp.color, shimmer);
+        ctx.beginPath();
+        ctx.arc(lp.x, lp.y, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawAmbientEmbers(worldTime, pal) {
+      const ctx = this.ctx;
+      const colors = [pal.primary, pal.secondary, pal.accent];
+      ctx.save();
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = "round";
+      for (const em of this.embers) {
+        const px = ((em.x + worldTime * em.vx) % 1) * this.width;
+        const py = ((em.y + worldTime * em.vy) % 1) * this.height;
+        ctx.strokeStyle = MathUtil.hexToRgba(colors[em.colorPick], em.alpha);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - em.len, py - em.len * 0.42);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -2269,6 +2632,12 @@
 
       ctx.rotate(car.angle);
       if (blink) ctx.globalAlpha = 0.45;
+
+      // Grounded ambient occlusion drop shadow for realistic depth
+      ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
+      ctx.beginPath();
+      ctx.roundRect(-24, -10, 52, 28, 8);
+      ctx.fill();
 
       // Volumetric headlight cones
       const beam = ctx.createLinearGradient(20, 0, 145, 0);
